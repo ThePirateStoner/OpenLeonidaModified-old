@@ -11,7 +11,8 @@ constexpr Item items[] = {
     Info("Build ID", [](TextWriter &out) { out.append(version::build); }),
     Info("Base", [](TextWriter &out) { out.append(version::base); }),
     Info("Game", [](TextWriter &out) { out.append(gameVersion()); }),
-    Info("Made with", [](TextWriter &out) { out.append("LeonidaPro ports"); }),
+    Info("Modified by", [](TextWriter &out) { out.append("ThePirateStoner"); }),
+    Info("Credits", [](TextWriter &out) { out.append("OpenLeonidaMenu, VI-Emotes, LeonidaPro"); }),
     Info("License", [](TextWriter &out) { out.append("MIT"); }),
 };
 

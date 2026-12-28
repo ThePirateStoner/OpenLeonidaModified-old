@@ -109,4 +109,4 @@ unless changed in the settings. The log and settings are in `/data/openleonida/`
 - **Modified by:** ThePirateStoner
 - **[OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu)** by James St-Pierre — base menu framework (MIT License)
 - **[VI-Emotes](https://github.com/skicarver522/VI-Emotes)** by VI Emotes Contributors — emote catalog, pose engine concepts, and external assets (MIT License)
-- **LeonidaPro** — ported features and extras
+- **[LeonidaPro](https://github.com/xEsurient/LeonidaPro)** by xEsurient — ported features and extras

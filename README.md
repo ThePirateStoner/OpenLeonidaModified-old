@@ -9,6 +9,7 @@ draws its menu with the game's own fonts and icons.
 | ![Main Menu](menu/docs/main-menu.jpg) | ![Fitness and relationship](menu/docs/fitness-relationship.jpg) | ![VI Emotes](menu/docs/vi-emotes.jpg) |
 
 - **Menu Version:** `v1.0.0`
+- **Supported PS5 Firmware:** `14.xx`
 - **Supported Title IDs:** `PPSA01547` and `PPSA38500`
 - **Supported Game Versions:** `01.002.001`, `01.003.001`, and `01.003.002`
   - **VI Emotes** pose hooks are supported on `01.003.001` and `01.003.002`.

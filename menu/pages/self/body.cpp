@@ -2,6 +2,7 @@
 
 #include "common/entity_data.hpp"
 #include "self/condition.hpp"
+#include "self/lp_extras.hpp"
 
 using namespace ol;
 
@@ -254,6 +255,8 @@ constexpr Item items[] = {
     Toggle("Infinite health (ragdoll)", infiniteHealth)
         .needs(needs<Person::healthNeeds, natives::pedDamageScale>)
         .about("Hits do not hurt you, but still knock you over"),
+    alwaysFullArmourItem,
+    noFallDamageItem,
     Toggle("No ragdoll", noRagdoll)
         .needs(needs<menu::natives::pedCanRagdoll>)
         .about("You never fall over, whatever hits you"),

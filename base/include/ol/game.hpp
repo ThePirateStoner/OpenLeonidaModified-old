@@ -11,6 +11,9 @@ const char *gameTitle();
 /* True from the moment the player can play until the next loading screen. */
 bool isInPlay();
 
+/* True while the pause menu is open. */
+bool isGamePaused();
+
 /* Game frames since the menu was loaded. */
 uint32_t frameNumber();
 

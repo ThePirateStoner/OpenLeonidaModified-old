@@ -66,4 +66,5 @@ bool isInAnotherBody(); /* while their own stands around */
 void playAsAnimal(uint64_t model);
 bool isPlayingAsAnimal(); /* one of those */
 void endPlayingAsAnimal();
+extern bool hideOwnAsAnimal;
 extern const ol::OffsetId *const playAsAnimalNeeds;

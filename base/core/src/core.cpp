@@ -1,5 +1,6 @@
 #include "core/atomic.hpp"
 #include "core/controls.hpp"
+#include "core/emotes.hpp"
 #include "core/host.hpp"
 #include "core/images.hpp"
 #include "core/keyboard.hpp"
@@ -42,14 +43,19 @@ struct HideRule {
 /* The controller as its hook saw it, possibly on another thread than the tick. */
 struct PadState {
     Atomic<uint32_t> held;
+    Atomic<uint32_t> frameHeld; /* OR across reads since the last tick */
+    Atomic<bool> readSinceTick;
+    Atomic<bool> stickActiveSinceTick; /* prevents a second idle controller from wiping sticks to 0 */
     Atomic<uint32_t> pressed; /* since the last tick */
     Atomic<Sticks> sticks;
     Atomic<uint32_t> hidden; /* from the game */
     Atomic<HideRule> hideRule;
     Atomic<float> rightStickPart{wholeStick}; /* that the game sees */
     Atomic<Stick> pretendedStick;             /* that it sees instead of the right one, if any */
+    Atomic<uint32_t> pretendedButtons;        /* that it sees held, in addition to the real ones */
     Atomic<int32_t> readsSinceTick;
     Atomic<uint32_t> wheelCombo;   /* which opens the quick wheel, or 0 */
+    Atomic<uint32_t> emoteCombo;   /* which opens the emote wheel, or 0 */
     Atomic<uint32_t> wheelButtons; /* that it uses while it is open */
     Atomic<bool> wheelStick;       /* whether it has the right stick */
 };
@@ -70,6 +76,7 @@ const Host *activeHost;
 int32_t lastFrameCount;
 float nextStickPart = wholeStick; /* what the features want in this frame */
 Stick nextPretendedStick;
+uint32_t nextPretendedButtons;
 uint32_t frames;
 bool greeted;
 bool featuresReady;
@@ -157,7 +164,13 @@ PadAnswer answerPad(uint32_t hidden, Stick right, float part) {
 
 void readInput() {
     const Sticks sticks = pad.sticks.load();
-    controller = nextInput(controller, pad.held.load(), pad.pressed.exchange(0), sticks.left, sticks.right);
+    pad.stickActiveSinceTick.store(false);
+    const bool hadRead = pad.readSinceTick.exchange(false);
+    const uint32_t frameHeld = pad.frameHeld.exchange(0);
+    const uint32_t held = hadRead ? frameHeld : pad.held.load();
+    pad.held.store(held);
+    pad.hidden.store(pad.hidden.load() & held);
+    controller = nextInput(controller, held, pad.pressed.exchange(0), sticks.left, sticks.right);
 }
 
 Input withoutButtons(Input from, uint32_t buttons) {
@@ -170,7 +183,7 @@ Input withoutButtons(Input from, uint32_t buttons) {
 void greet() {
     char text[160];
     TextWriter out(text);
-    out.append("~b~", version::menuName, "~s~ v", version::menu, " loaded~n~Press ");
+    out.append("~b~", version::menuName, "~s~ v", version::menu, " loaded~n~Working on ", gameVersion(), "~n~Press ");
     writeOpenComboHelp(out);
     out.append(" to open");
     if (showHelp(text)) {
@@ -204,7 +217,7 @@ bool isHeldByKeyboard(bool canShow) {
 bool updateQuickWheel(bool canShow) {
     const HideRule rule = pad.hideRule.load();
     const WheelFrame frame = updateWheel(controller, {
-                                                         .canShow = canShow,
+                                                         .canShow = canShow && !isEmoteWheelClaiming(),
                                                          .isMenuOpen = navigation.isOpen(),
                                                          .openCombo = navigation.openCombo(),
                                                          .claimed = (rule.holder & buttons::r3) != 0 ? rule.hidden : 0,
@@ -213,9 +226,10 @@ bool updateQuickWheel(bool canShow) {
     if (frame.steps.size() > 0) {
         navigation.openAt(frame.steps);
     }
-    pad.wheelCombo.store(canShow && !navigation.isOpen() ? wheelCombo() : 0);
-    pad.wheelButtons.store(wheelButtonsToHide());
-    pad.wheelStick.store(wheelTakesRightStick());
+    pad.wheelCombo.store(canShow && !navigation.isOpen() && !isEmoteWheelClaiming() ? wheelCombo() : 0);
+    pad.emoteCombo.store(canShow && !navigation.isOpen() ? emotePadCombo() : 0);
+    pad.wheelButtons.store(wheelButtonsToHide() | emotePadButtons());
+    pad.wheelStick.store(wheelTakesRightStick() || emotePadTakesRightStick());
     return frame.used;
 }
 
@@ -242,7 +256,7 @@ bool updateNavigation(bool canShow) {
         return false;
     }
     if (canShow) {
-        const NavigationEvents events = navigation.update(input);
+        const NavigationEvents events = navigation.update(input, frameSeconds());
         if (events.searched) {
             typeText("Search", lastSearch(),
                      [](const char *text) { navigation.show(search(navigation.searchedPage(), text)); });
@@ -272,6 +286,7 @@ void runFrame() {
     const bool usedWheel = updateQuickWheel(canShow);
     nextStickPart = wholeStick;
     nextPretendedStick = {};
+    nextPretendedButtons = 0;
     const Input all = input;
     if (navigation.isOpen()) {
         input = withoutButtons(input, navigation.usedButtons());
@@ -280,6 +295,7 @@ void runFrame() {
     input = all;
     pad.rightStickPart.store(nextStickPart);
     pad.pretendedStick.store(nextPretendedStick);
+    pad.pretendedButtons.store(nextPretendedButtons);
     pad.readsSinceTick.store(0);
 
     const bool closed = updateNavigation(canShow);
@@ -352,18 +368,26 @@ void pretendRightStick(Stick stick) {
     nextPretendedStick = stick;
 }
 
+void pretendButtons(uint32_t buttons) {
+    nextPretendedButtons |= buttons;
+}
+
 void startCore(const Host *host) {
     activeHost = host;
     lastFrameCount = -1;
     frames = 0;
     tickGate.reset();
     pad.held.store(0);
+    pad.frameHeld.store(0);
+    pad.readSinceTick.store(false);
+    pad.stickActiveSinceTick.store(false);
     pad.pressed.store(0);
     pad.sticks.store({});
     pad.hidden.store(0);
     pad.hideRule.store({});
     pad.rightStickPart.store(wholeStick);
     pad.pretendedStick.store({});
+    pad.pretendedButtons.store(0);
     pad.readsSinceTick.store(0);
     pad.wheelCombo.store(0);
     pad.wheelButtons.store(0);
@@ -393,6 +417,7 @@ void startCore(const Host *host) {
     resetTasks();
     resetWatcher();
     resetWheel();
+    resetEmotes();
     waitsForRelease = false;
     greeted = false;
     featuresReady = false;
@@ -444,14 +469,24 @@ void ol_core_sound(void *sound, bool hasSamples) {
 }
 
 PadAnswer ol_core_pad(uint32_t held, int8_t leftX, int8_t leftY, int8_t rightX, int8_t rightY) {
-    const uint32_t previous = pad.held.exchange(held);
+    const uint32_t previous = pad.held.fetchOr(held);
     pad.pressed.fetchOr(held & ~previous);
+    pad.frameHeld.fetchOr(held);
+    pad.readSinceTick.store(true);
     const Stick right = {.x = rightX, .y = rightY};
-    pad.sticks.store({.left = {.x = leftX, .y = leftY}, .right = right});
+    const bool hasStick = leftX != 0 || leftY != 0 || rightX != 0 || rightY != 0;
+    if (hasStick) {
+        pad.stickActiveSinceTick.store(true);
+        pad.sticks.store({.left = {.x = leftX, .y = leftY}, .right = right});
+    } else if (!pad.stickActiveSinceTick.load()) {
+        pad.sticks.store({.left = {}, .right = {}});
+    }
 
     if (isGamePaused()) {
         pad.pressed.store(0); /* they were for the pause menu */
         pad.hidden.store(0);
+        pad.frameHeld.store(0);
+        pad.readSinceTick.store(false);
         return answerPad(0, right, wholeStick);
     }
 
@@ -464,16 +499,20 @@ PadAnswer ol_core_pad(uint32_t held, int8_t leftX, int8_t leftY, int8_t rightX, 
         hidden |= combo;
     }
     const uint32_t wheel = pad.wheelCombo.load();
-    if ((held & wheel) == wheel && (held & ~previous & wheel) != 0) {
+    if (wheel != 0 && (held & wheel) == wheel && (held & ~previous & wheel) != 0) {
         hidden |= wheel;
+    }
+    const uint32_t emote = pad.emoteCombo.load();
+    if (emote != 0 && (held & emote) == emote && (held & ~previous & emote) != 0) {
+        hidden |= emote;
     }
     hidden |= pad.wheelButtons.load();
     if (const HideRule rule = pad.hideRule.load(); (held & rule.holder) != 0) {
         hidden |= rule.hidden;
     }
     /* A hidden button stays hidden until it is released, so that the game does not see the press that
-     * closes the menu. */
-    pad.hidden.store(hidden & held);
+     * closes the menu. Cleared on the next tick so a second idle controller cannot unmask it. */
+    pad.hidden.fetchOr(hidden & held);
 
     /* Without frames, such as while the game loads, nobody would give the stick back. */
     constexpr int32_t mostReads = 60;

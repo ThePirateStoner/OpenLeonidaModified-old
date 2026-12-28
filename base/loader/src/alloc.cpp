@@ -72,17 +72,57 @@ std::optional<uint64_t> choosePlace(const Game &game, size_t size) {
     return place;
 }
 
+struct HookSite {
+    uint64_t address = 0;
+    uint64_t target = 0;
+    CallCode original = {};
+    bool chained = false;
+};
+
+/* Picks an unhooked lock call first (frame_hook, then second_frame_hook); if both are already patched by another tool,
+ * chains the existing call target so both tools coexist cleanly. */
+std::optional<HookSite> chooseAllocHook(const Game &game, uint64_t lockAcquire) {
+    const std::array<AddressId, 2> candidates = {addresses::frameHook, addresses::secondFrameHook};
+    std::optional<HookSite> fallback;
+    for (const AddressId id : candidates) {
+        const uint64_t address = game.address(id);
+        const auto code = game.process.read<CallCode>(address);
+        if (!code) {
+            continue;
+        }
+        if (isCall(*code, address, lockAcquire)) {
+            if (address != game.address(addresses::frameHook)) {
+                log("alloc: frame hook already in use, using second frame hook at ", Hex{address});
+            }
+            return HookSite{.address = address, .target = lockAcquire, .original = *code, .chained = false};
+        }
+        if (!fallback) {
+            if (const std::optional<uint64_t> target = callTarget(*code, address)) {
+                fallback = HookSite{.address = address, .target = *target, .original = *code, .chained = true};
+            }
+        }
+    }
+    if (fallback) {
+        log("alloc: chaining frame hook site ", Hex{fallback->address}, " -> ", Hex{fallback->target});
+    }
+    return fallback;
+}
+
 bool mapAt(const Game &game, const SharedMemory &memory, uint64_t place) {
     const Process &process = game.process;
-    const uint64_t hook = game.address(addresses::frameHook);
     const uint64_t lockAcquire = game.address(addresses::lockAcquire);
+    const std::optional<HookSite> hook = chooseAllocHook(game, lockAcquire);
+    if (!hook) {
+        log("alloc: neither frame hook site is a callable lock call");
+        return false;
+    }
     const uint64_t cave = findCave(game);
     if (cave == 0) {
         log("alloc: no unused room after the game's code at ", Hex{game.address(addresses::codeEnd)});
         return false;
     }
-    if (!isReachable(hook, cave)) {
-        log("alloc: cave ", Hex{cave}, " is out of reach of ", Hex{hook});
+    if (!isReachable(hook->address, cave)) {
+        log("alloc: cave ", Hex{cave}, " is out of reach of ", Hex{hook->address});
         return false;
     }
 
@@ -96,14 +136,9 @@ bool mapAt(const Game &game, const SharedMemory &memory, uint64_t place) {
         return false;
     }
 
-    const auto original = process.read<CallCode>(hook);
-    if (!original || !isCall(*original, hook, lockAcquire)) {
-        log("alloc: frame hook site ", Hex{hook}, " is not the expected lock call");
-        return false;
-    }
     const size_t size = memory.bytes().size();
     const MachineCode stub =
-        sharedMemoryStub(calls, SharedMemory::name, place, static_cast<uint32_t>(size), lockAcquire);
+        sharedMemoryStub(calls, SharedMemory::name, place, static_cast<uint32_t>(size), hook->target);
     if (stub.size() > sizeof(Cave)) {
         log("alloc: stub does not fit in the code cave");
         return false;
@@ -111,7 +146,7 @@ bool mapAt(const Game &game, const SharedMemory &memory, uint64_t place) {
 
     bool isMapped = false;
     if (process.patch(cave, stub)) {
-        isMapped = runStub(process, hook, *original, cave, memory, place);
+        isMapped = runStub(process, hook->address, hook->original, cave, memory, place);
     } else {
         log("alloc: could not write the stub");
     }

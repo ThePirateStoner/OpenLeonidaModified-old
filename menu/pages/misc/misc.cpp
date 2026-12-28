@@ -1,6 +1,8 @@
 #include "misc/misc.hpp"
 
 #include "common/slow_motion.hpp"
+#include "misc/frame_rate.hpp"
+#include "misc/resolution.hpp"
 
 using namespace ol;
 
@@ -115,6 +117,18 @@ constexpr Item items[] = {
         .about("Presses the buttons for you when a scene asks for them"),
     Submenu("Radio Menu", radioPage),
     Submenu("Missions", missionsPage).icon(icons::trophy),
+    Section("Picture"),
+    Toggle("60 FPS", sixtyFps)
+        .icon(icons::bolt)
+        .about("Takes away the limit of 30. Busy places still drop below 60")
+        .needs(needs<frameRateNeeds>),
+    Info("Limit of the game now", writeFrameRateLimit).needs(needs<frameRateNeeds>),
+    Choice("Resolution", chosenResolution, resolutionNames)
+        .icon(icons::screen)
+        .about("PS5 Pro: lower render scale for PSSR; send menu before starting game")
+        .onChange(explainResolution)
+        .needs(needs<resolutionNeeds>),
+    Info("Drawn at", writeResolution).needs(needs<resolutionNeeds>),
     Section("HUD & map"),
     Toggle("Always show HUD", alwaysHud)
         .needs(needs<menu::addresses::hudReasons, menu::addresses::hudAddReason, addresses::lockEnter,

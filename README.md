@@ -1,12 +1,17 @@
-# OpenLeonidaMenu: the demo menu
+# Open Leonida Modified
 
-A complete in-game menu for **Miami Simulator 6** story mode on a jailbroken PS5, and the demo of what the
-[OpenLeonidaMenu base](https://github.com/jamesst20/OpenLeonidaMenu) can do. It loads into the running game and
+A complete in-game menu for **Miami Simulator 6** story mode on a jailbroken PS5, based on
+[OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu). It loads into the running game and
 draws its menu with the game's own fonts and icons.
 
-![The main menu, the vehicle page and the world page](menu/docs/menu.png)
+| Main Menu | Fitness & Relationship | VI Emotes |
+| :---: | :---: | :---: |
+| ![Main Menu](menu/docs/main-menu.jpg) | ![Fitness and relationship](menu/docs/fitness-relationship.jpg) | ![VI Emotes](menu/docs/vi-emotes.jpg) |
 
-- **Supported:** `PPSA01547` and `PPSA38500`, game versions `01.002.001` and `01.003.001`.
+- **Menu Version:** `v1.0.0`
+- **Supported Title IDs:** `PPSA01547` and `PPSA38500`
+- **Supported Game Versions:** `01.002.001`, `01.003.001`, and `01.003.002`
+  - **VI Emotes** pose hooks are supported on `01.003.001` and `01.003.002`.
 - **License:** MIT, see `LICENSE`.
 
 > For your own console and game, in single player only. Back up your story save first: some options, such as cash and
@@ -17,6 +22,7 @@ draws its menu with the game's own fonts and icons.
 | Menu | What it does |
 |---|---|
 | Self | God mode, health, consumables, movement, flying, abilities, forcefield, body and face shape, outfits and other characters |
+| VI Emotes | 157 emotes, paged wheel (`R3 + D-pad Down`), music, Party Mode, Conga Line and Group emotes |
 | Stats | Cash, bank, relationship, and the profile and fitness of Jason and Lucia |
 | Wanted Level | Set, clear or freeze the wanted level, and what the police do |
 | Vehicle | Spawn vehicles, also with the game's ready-made looks; customize them like in a garage, with the parts that fit, and save them; paint, handling, driving, protection, towing |
@@ -37,6 +43,7 @@ Long lists such as vehicles and weapons show a picture of what you are about to 
 |---|---|
 | R3 + D-pad Right | Open or close the menu |
 | R3 + D-pad Left | The quick wheel, while D-pad Left is held: point with the right stick, then let go of D-pad Left (Circle: use nothing) |
+| R3 + D-pad Down | Open the VI-Emotes radial wheel — L1/R1 changes pages, Triangle toggles Party Mode, Square stops |
 | D-pad Up / Down | Move |
 | D-pad Left / Right | Change a value |
 | Cross | Choose |
@@ -47,15 +54,34 @@ Long lists such as vehicles and weapons show a picture of what you are about to 
 
 The game keeps the sticks and all other buttons, so you can walk and drive while the menu is open.
 
-## Make your own
+## VI-Emotes Setup (Required)
 
-The [`main`](https://github.com/jamesst20/OpenLeonidaMenu/tree/main) branch has the same base with only the few pages
-every menu needs. Start there, with [FORKING.md](base/docs/FORKING.md), and look here for examples:
+The **VI Emotes** menu is a PS5 port of [VI-Emotes](https://github.com/skicarver522/VI-Emotes) (157 emotes, radial wheel with PNG icons, intro + loop music, Party Mode, Conga Line, and all 15 Group/Squad emotes with 3D hand contact IK).
 
-| Folder | What it is |
-|---|---|
-| `base/` | Loading, drawing, controls, the API, offsets and tests. The same as on `main`. |
-| `menu/` | This menu: its pages, features, lists, images and tests |
+![VI Emotes Wheel](menu/docs/emote-wheel.jpg)
+
+**Assets are not bundled in this repository.** Before using VI Emotes, you must copy the assets onto your PS5:
+
+1. Download the `v2.0.1` release assets directly from the [VI-Emotes v2.0.1 Release](https://github.com/skicarver522/VI-Emotes/releases/tag/v2.0.1).
+2. Extract the archive and copy the `poses/` and `rdr/` folders onto your PS5 via FTP into `/data/openleonida/vi_emotes/`:
+   ```text
+   /data/openleonida/vi_emotes/
+   ├── poses/    # .vian animation clips
+   └── rdr/      # one subfolder per emote (icon.png and audio files)
+   ```
+   *(The `UI/` folder from the PC release is not needed on PS5.)*
+
+   ![FTP folder layout for /data/openleonida/vi_emotes](menu/docs/vi-emotes-ftp.png)
+3. Load into story mode and open **VI Emotes → Status → Assets** to confirm it says `Ready (157 emotes)`.
+
+> If `/data/openleonida/vi_emotes/` is missing, the menu will **not** install the pose hooks or crash — opening the emote wheel, browsing, or picking an emote will simply show a message telling you to copy the assets first.
+
+### Notes
+- **Music:** On your first emote on foot, the menu briefly spawns an invisible temporary `Primo` sedan to initialize the game's hidden radio stream (`0x3844b720`), then despawns it automatically and starts the music.
+- **Party Mode & Conga Line:** Enable them under **VI Emotes → Party, Group & Conga**. Both toggles stay on across emote switches until you turn them off.
+  - **Party Mode** syncs the closest nearby NPCs (evicting out-of-range NPCs automatically as you move around).
+  - **Conga Line** lines up to 50 nearby NPCs behind you; switching emotes keeps them in place while starting the next emote.
+- **Group / Squad Emotes:** Emotes like *Go Go Power Rangers*, *Bear Hug*, *High Five*, and *Fist Bump* recruit nearby NPCs into formation with synchronized roles and hand contact IK.
 
 ## Build
 
@@ -78,11 +104,7 @@ You can send the payload before starting the game or while playing. A notificati
 running. It waits for story mode, then the game shows which buttons open the menu: **R3 + D-pad Right**
 unless changed in the settings. The log and settings are in `/data/openleonida/` on the console.
 
-## More
+## Credits
 
-- [FORKING.md](base/docs/FORKING.md): make your own menu, with an example, and keep it up to date
-- [API.md](base/docs/API.md): what a page or feature can use
-- [OFFSETS.md](base/docs/OFFSETS.md): game addresses, and supporting another game version
-- [LOADER.md](base/docs/LOADER.md): how the menu gets into the game
-- [RENDERING.md](base/docs/RENDERING.md): how it is drawn
-- [NATIVES.md](base/docs/NATIVES.md) and [HOOKS.md](base/docs/HOOKS.md): facts about the game
+- **[OpenLeonidaMenu](https://github.com/jamesst20/OpenLeonidaMenu)** by James St-Pierre — base menu framework (MIT License)
+- **[VI-Emotes](https://github.com/skicarver522/VI-Emotes)** by VI Emotes Contributors — emote catalog, pose engine concepts, and external assets (MIT License)

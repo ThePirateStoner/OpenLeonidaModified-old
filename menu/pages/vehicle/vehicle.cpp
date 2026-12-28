@@ -5,6 +5,8 @@
 #include "vehicle/engine_sound.hpp"
 #include "vehicle/garage.hpp"
 #include "vehicle/handling.hpp"
+#include "vehicle/lp_extras.hpp"
+#include "vehicle/lp_looks.hpp"
 #include "vehicle/personal.hpp"
 #include "vehicle/plate.hpp"
 #include "vehicle/stance.hpp"
@@ -109,6 +111,9 @@ constexpr Item items[] = {
     Number("Disguise height (cm)", disguise::height, disguise::heightRange)
         .needs(needs<disguise::needs>)
         .about("Moves the object up or down until it looks right"),
+    Section("More"),
+    Submenu("Every version of a vehicle", versionsPage).icon(icons::carSport),
+    Submenu("More vehicle options", vehicleLpPage).icon(icons::wrench),
 };
 
 } // namespace

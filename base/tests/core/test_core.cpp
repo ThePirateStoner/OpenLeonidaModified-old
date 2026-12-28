@@ -413,3 +413,29 @@ TEST(thePauseMenuGetsTheButtons) {
     CHECK((test::frame(buttons::circle) & buttons::circle) != 0);
     CHECK(!isMenuOpen());
 }
+
+TEST(anIdleSecondControllerDoesNotHideHeldButtons) {
+    test::start();
+    test::frame();
+    /* Active controller holds openCombo, second connected handle reports 0 each frame. */
+    CHECK_EQUAL(ol_core_pad(test::openCombo, 0, 0, 0, 0).hidden, test::openCombo);
+    ol_core_pad(0, 0, 0, 0, 0);
+    test::game.frameIndex++;
+    ol_core_tick();
+    CHECK(isMenuOpen());
+
+    /* Still held on the next frame: menu must stay open instead of toggling closed. */
+    CHECK_EQUAL(ol_core_pad(test::openCombo, 0, 0, 0, 0).hidden & test::openCombo, test::openCombo);
+    ol_core_pad(0, 0, 0, 0, 0);
+    test::game.frameIndex++;
+    ol_core_tick();
+    CHECK(isMenuOpen());
+
+    /* Both report 0: released cleanly and hidden bits clear. */
+    ol_core_pad(0, 0, 0, 0, 0);
+    ol_core_pad(0, 0, 0, 0, 0);
+    test::game.frameIndex++;
+    ol_core_tick();
+    CHECK(isMenuOpen());
+    CHECK_EQUAL(padInput().held, 0);
+}

@@ -1,7 +1,10 @@
 #include "ol_loader/game.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
+#include <map>
+#include <string_view>
 #include <vector>
 
 #include "ol_loader/log.hpp"
@@ -36,7 +39,111 @@ bool isKnownNative(const Build &build, uint32_t index) {
 }
 
 bool isInPlace(const Game &game, const Build &build, uint32_t index) {
-    return hasUid(game.process, build.entry(index, game.base), offsetEntries[index].uid);
+    return offsetEntries[index].uid == 0 ||
+           hasUid(game.process, build.entry(index, game.base), offsetEntries[index].uid);
+}
+
+/* The base cannot work without its natives. The menu can: it has items that turn grey. */
+bool isOfMenu(uint32_t index) {
+    return std::string_view(offsetEntries[index].name).starts_with("menu::");
+}
+
+struct NativeCode {
+    uint64_t start = 0;
+    std::vector<uint8_t> bytes;
+};
+
+NativeCode readNativeCode(const Game &game) {
+    constexpr uint64_t margin = 0x100000;
+    constexpr size_t part = 0x4000;
+    uint64_t first = UINT64_MAX;
+    uint64_t last = 0;
+    for (uint32_t i = 0; i < offsetCount; i++) {
+        if (isKnownNative(*game.build, i) && !isOfMenu(i)) {
+            const uint64_t address = game.build->entry(i, game.base);
+            first = std::min(first, address);
+            last = std::max(last, address);
+        }
+    }
+    if (last == 0) {
+        return {};
+    }
+    NativeCode code = {.start = std::max((first - margin) / part * part, game.base), .bytes = {}};
+    const uint64_t end = std::min(last + margin, game.address(addresses::codeEnd));
+    code.bytes.resize(end - code.start);
+    for (size_t at = 0; at < code.bytes.size(); at += part) {
+        const auto page = std::span(code.bytes).subspan(at, std::min(part, code.bytes.size() - at));
+        if (!game.process.readBytes(code.start + at, page)) {
+            std::ranges::fill(page, uint8_t{0});
+        }
+    }
+    return code;
+}
+
+std::map<uint64_t, uint64_t> searchNatives(const Game &game, const NativeCode &code) {
+    std::map<uint64_t, uint64_t> places;
+    for (const FoundNative &native : findNatives(code.bytes)) {
+        const auto [place, isNew] = places.try_emplace(native.uid, code.start + native.start);
+        if (!isNew && place->second != code.start + native.start) {
+            place->second = 0;
+        }
+    }
+    int32_t known = 0;
+    int32_t same = 0;
+    int32_t different = 0;
+    for (uint32_t i = 0; i < offsetCount; i++) {
+        if (!isKnownNative(*game.build, i) || isOfMenu(i)) {
+            continue;
+        }
+        known++;
+        const auto place = places.find(offsetEntries[i].uid);
+        if (place != places.end()) {
+            if (place->second == game.build->entry(i, game.base)) {
+                same++;
+            } else {
+                different++;
+                log("natives: search diff ", offsetEntries[i].name, ": found ", Hex{place->second}, " expected ",
+                    Hex{game.build->entry(i, game.base)});
+            }
+        }
+    }
+    log("natives: found ", places.size(), " in the code; of the ", known, " known ones ", same, " match and ", different,
+        " differ");
+    if (same * 10 < known * 9 || different > 10) {
+        log("natives: the search is not reliable here, so its results are not used");
+        return {};
+    }
+    return places;
+}
+
+void logMissingUid(const NativeCode &code, uint64_t base, const OffsetEntry &entry, bool duplicate) {
+    if (duplicate) {
+        log("natives: ", entry.name, " matched more than once in scan");
+        return;
+    }
+    if (entry.uid == 0) {
+        return;
+    }
+    const auto wanted = std::bit_cast<std::array<uint8_t, sizeof entry.uid>>(entry.uid);
+    const auto match = std::ranges::search(code.bytes, wanted);
+    if (match.empty()) {
+        log("natives: ", entry.name, " uid ", Hex{entry.uid}, " not in scanned range ",
+            Hex{code.start - base}, "..", Hex{code.start + code.bytes.size() - base});
+        return;
+    }
+    const auto at = static_cast<size_t>(match.begin() - code.bytes.begin());
+    const size_t from = at > 16 ? at - 16 : 0;
+    const size_t to = std::min(code.bytes.size(), at + 16);
+    char hex[128];
+    TextWriter out(hex);
+    for (size_t i = from; i < to; i++) {
+        constexpr char digits[] = "0123456789abcdef";
+        out.append(digits[code.bytes[i] >> 4], digits[code.bytes[i] & 0xf]);
+        if (i + 1 < to) {
+            out.append(' ');
+        }
+    }
+    log("natives: ", entry.name, " raw uid at ", Hex{code.start + at - base}, " bytes: ", out.text());
 }
 
 /* The routines that the game's data leads to, for when its code is hidden. */
@@ -89,7 +196,7 @@ void checkCode(GameCheck &check) {
     int32_t total = 0;
     int32_t matched = 0;
     for (uint32_t i = 0; i < offsetCount; i++) {
-        if (isKnownNative(*game.build, i)) {
+        if (isKnownNative(*game.build, i) && !isOfMenu(i)) {
             total++;
             matched += isInPlace(game, *game.build, i) ? 1 : 0;
         }
@@ -179,6 +286,49 @@ GameCheck checkGame() {
         checkCode(check);
     }
     return check;
+}
+
+void settleNatives(Game &game) {
+    game.natives.assign(offsetCount, 0);
+    if (game.process.hidesCode()) {
+        int32_t unknown = 0;
+        for (uint32_t i = 0; i < offsetCount; i++) {
+            if (isKnownNative(*game.build, i)) {
+                game.natives[i] = game.build->entry(i, game.base);
+            } else if (offsetEntries[i].kind == OffsetKind::Native) {
+                unknown++;
+            }
+        }
+        log("natives: by the files alone; ", unknown, " are not known for this version, their items are grey");
+        return;
+    }
+    std::vector<uint32_t> missing;
+    for (uint32_t i = 0; i < offsetCount; i++) {
+        if (offsetEntries[i].kind != OffsetKind::Native) {
+            continue;
+        }
+        if (isKnownNative(*game.build, i) && (!isOfMenu(i) || isInPlace(game, *game.build, i))) {
+            game.natives[i] = game.build->entry(i, game.base);
+        } else {
+            missing.push_back(i);
+        }
+    }
+    if (missing.empty()) {
+        return;
+    }
+    const NativeCode code = readNativeCode(game);
+    const std::map<uint64_t, uint64_t> places = searchNatives(game, code);
+    for (const uint32_t index : missing) {
+        const OffsetEntry &entry = offsetEntries[index];
+        const auto place = places.find(entry.uid);
+        if (place != places.end() && place->second != 0) {
+            game.natives[index] = place->second;
+            log("natives: ", entry.name, " is at ", Hex{place->second});
+        } else {
+            log("natives: ", entry.name, " was not found, its items are grey");
+            logMissingUid(code, game.base, entry, place != places.end() && place->second == 0);
+        }
+    }
 }
 
 void logMismatches(const Game &game) {

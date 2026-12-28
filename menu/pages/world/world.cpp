@@ -2,6 +2,7 @@
 
 #include "common/picture_change.hpp"
 #include "world/density.hpp"
+#include "world/lp_density.hpp"
 
 using namespace ol;
 
@@ -115,6 +116,7 @@ constexpr Item items[] = {
         .about("City puts out the lights of the city, Everything all the others too"),
     Section("People & traffic"),
     Submenu("Traffic", trafficPage).icon(icons::car),
+    Submenu("Density limits", lpDensityPage).about("Caps traffic and people below 100%"),
     Number("People density (%)", peoplePercent, peopleRange)
         .needs(needs<peopleDensityNeeds>)
         .about("Over 100 also raises the game's limit for people, which can cost frames"),

@@ -283,12 +283,64 @@ struct ShownPart {
     char name[64] = {};
 };
 
+constexpr int32_t maxFavouriteParts = 64;
+constexpr uint32_t starGold = 0xFFD700;
+uint32_t favouriteParts[maxFavouriteParts];
+
+int32_t favouriteIndex(uint32_t id) {
+    for (int32_t i = 0; i < maxFavouriteParts && favouriteParts[i] != 0; i++) {
+        if (favouriteParts[i] == id) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool isFavouritePart(uint32_t id) {
+    return id != 0 && favouriteIndex(id) >= 0;
+}
+
 const Slot *shownSlot;
 ShownPart shownParts[mostShown];
 int32_t shownCount;
-Item partItems[mostShown + 1]; /* with the one that takes the part off */
+Item partItems[mostShown + 2]; /* with the optional "None" and favourite action */
 
 void writePartItems(const VehiclePart &worn);
+void collectParts(List<VehiclePart> all);
+void labelPerformanceLevels();
+List<VehiclePart> allPartsIn(List<const PartSlot> slots);
+
+void toggleFavouriteWorn() {
+    const VehiclePart worn = garage.vehicle().partIn(shownSlot->slot);
+    if (!worn) {
+        showHelp("Fit a part first to star it.");
+        return;
+    }
+    const int32_t at = favouriteIndex(worn.id);
+    if (at >= 0) {
+        int32_t end = at;
+        while (end + 1 < maxFavouriteParts && favouriteParts[end + 1] != 0) {
+            favouriteParts[end] = favouriteParts[end + 1];
+            end++;
+        }
+        favouriteParts[end] = 0;
+        showHelp("Removed from favourite parts.");
+    } else {
+        int32_t count = 0;
+        while (count < maxFavouriteParts && favouriteParts[count] != 0) {
+            count++;
+        }
+        if (count == maxFavouriteParts) {
+            showHelp("No room for more favourite parts.");
+            return;
+        }
+        favouriteParts[count] = worn.id;
+        showHelp("Added to favourite parts.");
+    }
+    collectParts(offerOf(*shownSlot) == Offer::Fitting ? List<VehiclePart>() : allPartsIn({&shownSlot->slot, 1}));
+    labelPerformanceLevels();
+    writePartItems(worn);
+}
 
 void takeOff() {
     garage.vehicle().takeOff(shownSlot->slot);
@@ -306,33 +358,111 @@ void fit(const Item &item) {
 
 /* Returns how many items there are. */
 int32_t itemCount() {
-    return shownCount + (shownSlot->isRemovable ? 1 : 0);
+    return shownCount + (shownSlot->isRemovable ? 1 : 0) + (shownCount > 0 ? 1 : 0);
 }
 
 void writePartItems(const VehiclePart &worn) {
-    const auto marked = [](const Item &item, bool isWorn) {
-        return isWorn ? item.icon(icons::check, colors::green) : item;
+    const auto marked = [](const Item &item, bool isWorn, bool isFav) {
+        if (isWorn) {
+            return item.icon(icons::check, colors::green);
+        }
+        return isFav ? item.icon(icons::star, starGold) : item;
     };
     int32_t used = 0;
+    if (shownCount > 0) {
+        const bool wornFav = isFavouritePart(worn.id);
+        partItems[used++] = Action(wornFav ? "Unstar current part" : "Star current part", toggleFavouriteWorn)
+                                .icon(wornFav ? icons::star : icons::starOutline, starGold)
+                                .needs(needs<Vehicle::partNeeds>);
+    }
     if (shownSlot->isRemovable) {
-        partItems[used++] = marked(Action("None", takeOff).needs(needs<Vehicle::partNeeds>), !worn);
+        partItems[used++] = marked(Action("None", takeOff).needs(needs<Vehicle::partNeeds>), !worn, false);
     }
     for (int32_t i = 0; i < shownCount; i++) {
         const ShownPart &shown = shownParts[i];
-        partItems[used++] =
-            marked(Action(shown.name, fit).with(&shown).needs(needs<Vehicle::partNeeds>), shown.part == worn);
+        partItems[used++] = marked(Action(shown.name, fit).with(&shown).needs(needs<Vehicle::partNeeds>),
+                                   shown.part == worn, isFavouritePart(shown.part.id));
     }
 }
 
-/* In the order of the names. The game has some parts several times, so from all of its parts only the first one of a
- * name is shown. */
+bool isPerformanceSlot(PartSlot slot) {
+    return slot == PartSlot::Engine || slot == PartSlot::Induction || slot == PartSlot::Transmission ||
+           slot == PartSlot::Boost || slot == PartSlot::Brakes;
+}
+
+bool containsWord(const char *text, const char *word) {
+    const size_t wlen = textLength(word);
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        bool match = true;
+        for (size_t j = 0; j < wlen; j++) {
+            char a = text[i + j];
+            char b = word[j];
+            if (a >= 'A' && a <= 'Z') {
+                a = static_cast<char>(a - 'A' + 'a');
+            }
+            if (a != b) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int32_t performanceRank(const char *name) {
+    if (containsWord(name, "stock") || containsWord(name, "standard") || containsWord(name, "factory")) {
+        return 0;
+    }
+    if (containsWord(name, "street") || containsWord(name, "basic")) {
+        return 1;
+    }
+    if (containsWord(name, "sport") || containsWord(name, "stage 1") || containsWord(name, "ems 1")) {
+        return 2;
+    }
+    if (containsWord(name, "race") || containsWord(name, "racing") || containsWord(name, "stage 2") ||
+        containsWord(name, "ems 2")) {
+        return 3;
+    }
+    if (containsWord(name, "super") || containsWord(name, "stage 3") || containsWord(name, "ems 3")) {
+        return 4;
+    }
+    if (containsWord(name, "pro") || containsWord(name, "stage 4") || containsWord(name, "ems 4")) {
+        return 5;
+    }
+    if (containsWord(name, "ultimate") || containsWord(name, "max") || containsWord(name, "twin")) {
+        return 6;
+    }
+    return 10;
+}
+
+/* In the order of the names, with starred parts first and performance slots weakest to strongest. */
 void show(const VehiclePart &part, const char *name) {
+    const bool fav = isFavouritePart(part.id);
+    const bool perf = isPerformanceSlot(shownSlot->slot);
+    const int32_t rank = perf ? performanceRank(name) : 0;
+    const auto precedes = [&](const ShownPart &other) {
+        const bool otherFav = isFavouritePart(other.part.id);
+        if (fav != otherFav) {
+            return fav;
+        }
+        if (perf) {
+            const int32_t otherRank = performanceRank(other.name);
+            if (rank != otherRank) {
+                return rank < otherRank;
+            }
+        }
+        return comesBefore(name, other.name);
+    };
     int32_t place = shownCount;
-    while (place > 0 && comesBefore(name, shownParts[place - 1].name)) {
+    while (place > 0 && precedes(shownParts[place - 1])) {
         place--;
     }
-    const bool isThere = place > 0 && !comesBefore(shownParts[place - 1].name, name);
-    if ((isThere && offerOf(*shownSlot) != Offer::Fitting) || shownCount == mostShown) {
+    const bool sameAsPrev = place > 0 && isFavouritePart(shownParts[place - 1].part.id) == fav &&
+                            !comesBefore(shownParts[place - 1].name, name);
+    if ((sameAsPrev && offerOf(*shownSlot) != Offer::Fitting) || shownCount == mostShown) {
         return;
     }
     for (int32_t i = shownCount++; i > place; i--) {
@@ -379,6 +509,17 @@ void collectParts(List<VehiclePart> all) {
     }
 }
 
+void labelPerformanceLevels() {
+    if (!isPerformanceSlot(shownSlot->slot) || shownCount <= 1) {
+        return;
+    }
+    for (int32_t i = 0; i < shownCount; i++) {
+        char copy[64];
+        TextWriter(copy).append(shownParts[i].name);
+        TextWriter(shownParts[i].name).append(copy, " (", i + 1, " / ", shownCount, ")");
+    }
+}
+
 /* Every part in the game for these slots, until the next call. */
 List<VehiclePart> allPartsIn(List<const PartSlot> slots) {
     return partsIn(slots, partRoom);
@@ -395,6 +536,7 @@ class QuickSlot {
     Item show(const Slot &slot, List<VehiclePart> all) {
         shownSlot = &slot;
         collectParts(all);
+        labelPerformanceLevels();
         slot_ = &slot;
         size_ = clamp(shownCount, 0, mostParts);
         names_[0] = "None";
@@ -506,6 +648,7 @@ void openSlot(const Page &page) {
     garage.enter();
     shownSlot = offeredSlots[&page - slotPages];
     collectParts(offerOf(*shownSlot) == Offer::Fitting ? List<VehiclePart>() : allPartsIn({&shownSlot->slot, 1}));
+    labelPerformanceLevels();
     writePartItems(garage.vehicle().partIn(shownSlot->slot));
     own.items = garage.vehicle() ? List<const Item>(partItems, itemCount()) : List<const Item>(noVehicle);
 }
@@ -598,9 +741,15 @@ List<const Item> writeGroups() {
     return {groupItems, used};
 }
 
+constexpr Setting customizeSettings[] = {
+    {"favourite_parts", favouriteParts},
+};
+
 } // namespace
 
 VehiclePart partRoom[mostInSlot];
+
+const Feature customizeFeature = {.settings = customizeSettings};
 
 Page customizePage = {
     .title = "Customize",

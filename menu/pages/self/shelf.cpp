@@ -5,6 +5,86 @@
 
 using namespace ol;
 
+namespace {
+
+bool isTagChar(char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' ||
+           ch == '-' || ch == '/' || ch == ':' || ch == '.';
+}
+
+char closingTagFor(char open) {
+    switch (open) {
+    case '~':
+        return '~';
+    case '<':
+        return '>';
+    case '{':
+        return '}';
+    default:
+        return '\0';
+    }
+}
+
+/* Returns the length of an inline formatting tag starting at `text` (e.g. ~case_lower~, <case_end>, {case_lower}),
+ * or 0 when `text` does not start with one. */
+size_t tagLength(const char *text, bool &becomesSpace) {
+    becomesSpace = false;
+    const char close = closingTagFor(text[0]);
+    if (close == '\0') {
+        return 0;
+    }
+    size_t i = 1;
+    while (text[i] != '\0' && text[i] != close) {
+        if (!isTagChar(text[i])) {
+            return 0;
+        }
+        i++;
+    }
+    if (i <= 1 || text[i] != close) {
+        return 0;
+    }
+    becomesSpace = text[0] == '~' && i == 2 && (text[1] == 'n' || text[1] == 'N');
+    return i + 1;
+}
+
+const char *stripTags(const char *text, char *out, int32_t capacity) {
+    if (!text || capacity <= 0) {
+        return nullptr;
+    }
+    int32_t used = 0;
+    bool sawSpace = true; /* also trims leading spaces */
+    for (size_t i = 0; text[i] != '\0';) {
+        bool becomesSpace = false;
+        if (const size_t skip = tagLength(&text[i], becomesSpace); skip > 0) {
+            i += skip;
+            if (becomesSpace && !sawSpace && used + 1 < capacity) {
+                out[used++] = ' ';
+                sawSpace = true;
+            }
+            continue;
+        }
+        const char ch = text[i++];
+        if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+            if (!sawSpace && used + 1 < capacity) {
+                out[used++] = ' ';
+                sawSpace = true;
+            }
+            continue;
+        }
+        if (used + 1 < capacity) {
+            out[used++] = ch;
+            sawSpace = false;
+        }
+    }
+    while (used > 0 && out[used - 1] == ' ') {
+        used--;
+    }
+    out[used] = '\0';
+    return used > 0 ? out : nullptr;
+}
+
+} // namespace
+
 Shelf shelf;
 
 const char *Shelf::keep(const char *text) {
@@ -34,7 +114,8 @@ void Shelf::fill(Pieces pieces) {
     textSize_ = 0;
     for (const ClothesPiece &found : pieces) {
         const ClothesPiece piece = found;
-        const char *text = nameOf(piece);
+        char cleaned[256];
+        const char *text = stripTags(nameOf(piece), cleaned, count(cleaned));
         const char *name = text ? keepOnce(text) : nullptr;
         if (!name) {
             continue;
@@ -65,7 +146,8 @@ void Shelf::nameColours() {
     int32_t place = 0;
     for (const Garment &garment : garments_) {
         for (int32_t i = 0; i < garment.count; i++) {
-            const char *colour = colourOf(pieces_[garment.first + i]);
+            char cleaned[256];
+            const char *colour = stripTags(colourOf(pieces_[garment.first + i]), cleaned, count(cleaned));
             const char *copy = colour ? keepOnce(colour) : nullptr;
             colours_[place++] = copy ? copy : "";
         }
@@ -142,7 +224,8 @@ void Shelf::choose(const Item &item) {
 void Shelf::putOn(const Garment &garment) {
     const ClothesPiece &chosen = shelf.chosenOf(garment);
     dresser.putOn(chosen);
-    if (const char *colour = colourOf(chosen)) {
+    char cleaned[256];
+    if (const char *colour = stripTags(colourOf(chosen), cleaned, count(cleaned))) {
         showHelp(colour);
     }
     shelf.writeRows(false);
@@ -159,7 +242,8 @@ void Shelf::changeColour(const Item &item) {
             return;
         }
     }
-    if (const char *colour = colourOf(chosen)) {
+    char cleaned[256];
+    if (const char *colour = stripTags(colourOf(chosen), cleaned, count(cleaned))) {
         showHelp(colour);
     }
 }

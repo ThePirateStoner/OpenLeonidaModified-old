@@ -7,6 +7,7 @@
 #include "ol/catalog.hpp"
 #include "ol/clothes.hpp"
 #include "ol/code_hook.hpp"
+#include "ol/emotes.hpp"
 #include "ol/entity.hpp"
 #include "ol/events.hpp"
 #include "ol/explosion.hpp"

@@ -131,3 +131,41 @@ TEST(takesTheUsualPlaceWhenTheMemoryIsNotKnown) {
     const std::array<MemoryRange, 2> all = {{{base, 0xec80000}, {0x14000000, 0x14004000}}};
     CHECK(chooseRegion(base, size, all) == 0x18000000);
 }
+
+TEST(findsHandlerStartEvenWhenComparisonIsAligned) {
+    constexpr uint64_t uid = 0x7a47df50f0b896f0;
+    std::array<uint8_t, 0x40> code = {};
+    code.fill(0x90);
+    /* push rbp; mov rbp, rsp at 0x00, cmp dword [rdi+0x10], 0 at aligned 0x20. */
+    code[0x00] = 0x55;
+    code[0x01] = 0x48;
+    code[0x02] = 0x89;
+    code[0x03] = 0xe5;
+    code[0x20] = 0x83;
+    code[0x21] = 0x7f;
+    code[0x22] = 0x10;
+    code[0x23] = 0x00;
+    code[0x24] = 0x78; /* js +2 -> 0x28 */
+    code[0x25] = 0x02;
+    code[0x28] = 0x48; /* mov rax, [rdi] */
+    code[0x29] = 0x8b;
+    code[0x2a] = 0x07;
+    code[0x2b] = 0x48; /* movabs rcx, uid */
+    code[0x2c] = 0xb9;
+    std::memcpy(&code[0x2d], &uid, sizeof uid);
+    code[0x35] = 0x48; /* mov [rax], rcx */
+    code[0x36] = 0x89;
+    code[0x37] = 0x08;
+
+    const auto found = findNatives(code);
+    CHECK_EQUAL(found.size(), 1);
+    CHECK_EQUAL(found[0].uid, uid);
+    CHECK_EQUAL(found[0].start, 0x00);
+
+    /* With int3 padding before 0x20, a frameless handler starts at 0x20. */
+    std::fill(code.begin() + 0x04, code.begin() + 0x20, uint8_t{0xcc});
+    const auto frameless = findNatives(code);
+    CHECK_EQUAL(frameless.size(), 1);
+    CHECK_EQUAL(frameless[0].uid, uid);
+    CHECK_EQUAL(frameless[0].start, 0x20);
+}

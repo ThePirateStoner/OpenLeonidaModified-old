@@ -2,6 +2,7 @@
 #include "core/image_abi.hpp"
 
 #include "core/host.hpp"
+#include "ol/emotes.hpp"
 #include "ol/log.hpp"
 #include "ol/text.hpp"
 
@@ -94,6 +95,50 @@ void *newImage(const Picture &picture) {
     return image;
 }
 
+void *newRgbaImage(const uint8_t *rgba, uint32_t dim) {
+    ImageSize size = {
+        .width = dim,
+        .height = dim,
+    };
+    void *image = addresses::gfxCreateImage.function<CreateImage>()(1, 1, &size, 0, 0, 0);
+    if (!image) {
+        return nullptr;
+    }
+    const auto *texture = reinterpret_cast<const void *>(field(image, values::imageTexture));
+    if (!texture) {
+        releaseImage(image);
+        return nullptr;
+    }
+    const uint64_t pitch = field(texture, values::texturePitch);
+    auto *data = reinterpret_cast<uint8_t *>(field(texture, values::textureData));
+    if (__builtin_memcmp(texture, &size, sizeof size) != 0 || !data || pitch < uint64_t{dim} * 4 ||
+        field(texture, values::textureSize) < pitch * dim) {
+        releaseImage(image);
+        return nullptr;
+    }
+    const uint64_t rowBytes = uint64_t{dim} * 4;
+    for (uint32_t y = 0; y < dim; ++y) {
+        __builtin_memcpy(data + (static_cast<uint64_t>(y) * pitch), rgba + (static_cast<uint64_t>(y) * rowBytes),
+                         rowBytes);
+    }
+    return image;
+}
+
+/* Parses "img://ol_vi_icon/<0..7>" -> slot index, or -1. */
+int32_t viIconSlotOf(const char *url) {
+    constexpr char prefix[] = "img://ol_vi_icon/";
+    for (size_t i = 0; prefix[i] != '\0'; ++i) {
+        if (url[i] != prefix[i]) {
+            return -1;
+        }
+    }
+    const char c = url[sizeof(prefix) - 1];
+    if (c >= '0' && c <= '7' && url[sizeof(prefix)] == '\0') {
+        return static_cast<int32_t>(c - '0');
+    }
+    return -1;
+}
+
 /* Whether we hold one of the game's blur requests. */
 bool blurWanted;
 
@@ -124,6 +169,12 @@ void *createImage(const void *creator, const void *args, const void *url) {
     const auto *text = reinterpret_cast<const char *>(string + values::stringText.get());
     if (sameText(text, urls::blur)) {
         return blurredScene(creator, args);
+    }
+    const int32_t viSlot = viIconSlotOf(text);
+    if (viSlot >= 0) {
+        uint32_t dim = 0;
+        const uint8_t *rgba = emotes::iconRgba(viSlot, dim);
+        return rgba && dim > 0 ? newRgbaImage(rgba, dim) : nullptr;
     }
     const Picture picture = pictureAt(text);
     return isUsable(picture) ? newImage(picture) : nullptr;

@@ -61,6 +61,7 @@ void putOffsets() {
     put(
         natives::frameCount,
         +[](NativeContext *context) { context->result[0].u = static_cast<uint32_t>(game.frameIndex); });
+    put(addresses::objectNumber, +[](uint32_t *number) { *number = 1; }); /* a script is running */
     put(addresses::frameIndex, &game.frameIndex);
     put(addresses::frameDrawn, &game.frameIndex);
     put(addresses::drawLists, fake::drawLists);

@@ -38,7 +38,9 @@ bool CodeHooks::install(const CodeHookBox::Request &request, uint64_t trampoline
         log("hooks: the code at ", Hex{request.place}, " is not the expected one");
         return false;
     }
-    const MachineCode code = codeTrampoline(request.routine, expected, request.place + expected.size());
+    const MachineCode code = request.flags == 1
+                                 ? postCodeTrampoline(request.routine, expected, request.place + expected.size())
+                                 : codeTrampoline(request.routine, expected, request.place + expected.size());
     if (code.size() > trampolineSize || !isReachable(request.place, trampoline) ||
         !process_.writeVerified(trampoline, code) ||
         !process_.patch(request.place, bytesOf(encodeJump(request.place, trampoline)))) {

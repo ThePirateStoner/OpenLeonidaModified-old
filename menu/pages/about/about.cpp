@@ -11,6 +11,7 @@ constexpr Item items[] = {
     Info("Build ID", [](TextWriter &out) { out.append(version::build); }),
     Info("Base", [](TextWriter &out) { out.append(version::base); }),
     Info("Game", [](TextWriter &out) { out.append(gameVersion()); }),
+    Info("Made with", [](TextWriter &out) { out.append("LeonidaPro ports"); }),
     Info("License", [](TextWriter &out) { out.append("MIT"); }),
 };
 

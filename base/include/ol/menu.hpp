@@ -260,6 +260,15 @@ struct Texture {
     bool square = false; /* or else twice as wide as high */
 };
 
+/* One stat bar shown below the preview card picture. */
+inline constexpr int32_t mostCardStats = 4;
+
+struct CardStat {
+    const char *label = "";
+    char value[24] = {};
+    float fill = 0.0F; /* 0 to 1 */
+};
+
 /* For a list that changes while the game runs, make the page and its items non-const and update them
  * in `opened`; the cursor stays within the new count. */
 struct Page {
@@ -272,6 +281,9 @@ struct Page {
     /* The picture to show beside the menu while an item is selected. nullptr for a page without
      * pictures. */
     Texture (*picture)(const Item &item) = nullptr;
+
+    /* Optional stat bars shown under the preview card caption. Returns how many were written (0 to mostCardStats). */
+    int32_t (*cardStats)(const Item &item, CardStat *out, int32_t most) = nullptr;
 
     /* For a page that `opened` fills with the same rows each time, such as those of a catalog. A search on a page above
      * it then finds them too, and calls `opened` again before one of them is used. */

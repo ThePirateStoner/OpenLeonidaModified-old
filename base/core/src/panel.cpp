@@ -187,12 +187,15 @@ void Panel::divide(const Theme &theme, int32_t headerHeight, int32_t footerHeigh
     footer.y = frame.bottom() - footer.height;
 }
 
-Card::Card(const Theme &theme, const Panel &panel) {
+Card::Card(const Theme &theme, const Panel &panel, int32_t statCount) : statCount(statCount) {
+    constexpr int32_t statRowHeight = 46;
+    constexpr int32_t statPadding = 12;
     const auto gap = static_cast<float>(scaled(theme, cardGap));
     const auto width = static_cast<float>(scaled(theme, cardWidth));
     const float pictureHeight = width * 0.5F;
     const auto captionHeight = static_cast<float>(scaled(theme, footerHeight));
-    const float height = panel.titleBar.height + pictureHeight + captionHeight;
+    const float statsHeight = statCount > 0 ? static_cast<float>(scaled(theme, (statCount * statRowHeight) + (statPadding * 2))) : 0.0F;
+    const float height = panel.titleBar.height + pictureHeight + captionHeight + statsHeight;
     const float lowest = static_cast<float>(safeBottom) - height;
     frame = {
         .x = panel.left - gap - width,
@@ -207,6 +210,9 @@ Card::Card(const Theme &theme, const Panel &panel) {
     title.height = panel.titleBar.height;
     picture = below(title, pictureHeight);
     caption = below(picture, captionHeight);
+    const float pad = static_cast<float>(scaled(theme, statPadding));
+    stats = {.x = caption.x, .y = caption.bottom() + pad, .width = caption.width,
+             .height = statsHeight > 0.0F ? statsHeight - (pad * 2.0F) : 0.0F};
 }
 
 void fitOffsets(Theme &theme) {

@@ -173,7 +173,13 @@ void updatePreview(const Navigation &navigation, const Theme &theme) {
     cache.releaseUnused();
     drawn = drawn && shown.name != 0;
     if (shown.name != 0) {
-        draw(shown, Card(theme, Panel(theme, navigation.visibleRows())).picture);
+        CardStat dummy[mostCardStats];
+        const int32_t statCount =
+            level.page->cardStats && level.page->items.contains(level.cursor) &&
+                    level.page->items[level.cursor].kind() != ItemKind::Section
+                ? clamp(level.page->cardStats(level.page->items[level.cursor], dummy, mostCardStats), 0, mostCardStats)
+                : 0;
+        draw(shown, Card(theme, Panel(theme, navigation.visibleRows()), statCount).picture);
     }
 }
 

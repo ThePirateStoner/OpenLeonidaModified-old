@@ -107,7 +107,8 @@ void putHost(const Game &game, const std::string &settings, const SharedMemory &
 
     const auto host = std::make_unique<Host>();
     for (uint32_t i = 0; i < offsetCount; i++) {
-        host->offsets[i] = game.build->entry(i, game.base);
+        host->offsets[i] =
+            offsetEntries[i].kind == OffsetKind::Native ? game.natives[i] : game.build->entry(i, game.base);
     }
     /* These are addresses in the game, not here. */
     host->imageBase = game.base;
@@ -140,6 +141,7 @@ void putHost(const Game &game, const std::string &settings, const SharedMemory &
 
 std::optional<LoadedCore> loadCore(Game &game) {
     Process &process = game.process;
+    settleNatives(game);
     std::string settings = readFile(files::settings).value_or("");
     settings.resize(std::min(settings.size(), size_t{SharedBlock::settingsCapacity}));
     const Layout at = Layout::of(game, settings.size());

@@ -34,11 +34,23 @@ struct Catalog {
      * the end of that name, such as "(old)", stays behind the game's name. */
     const char *(*gameNameOf)(const CatalogEntry &entry) = nullptr;
 
+    /* Whether to show a green check mark on this entry's row. */
+    bool (*isMarked)(const CatalogEntry &entry) = nullptr;
+
+    /* Optional stat bars shown under the preview card caption. Returns how many were written (0 to mostCardStats). */
+    int32_t (*cardStats)(const CatalogEntry &entry, CardStat *out, int32_t most) = nullptr;
+
     /* Fills the page with the groups. Call it from the page's `opened`. */
     void open(Page &page) const;
 
     /* Fills the page with the entries of one group. */
     void openGroup(Page &page, int32_t group) const;
+
+    /* Refreshes check marks on the currently open group page. */
+    void refresh() const;
 };
+
+/* The catalog entry currently under the cursor, or nullptr when another kind of row is selected. */
+const CatalogEntry *selectedCatalogEntry();
 
 } // namespace ol

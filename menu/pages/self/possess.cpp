@@ -1,5 +1,6 @@
 #include "self/self.hpp"
 
+#include "common/entity_extra.hpp"
 #include "common/open_place.hpp"
 #include "common/spawned.hpp"
 #include "common/topple.hpp"
@@ -52,6 +53,13 @@ Person madeAnimal;
 bool isInMadeAnimal;
 Person leftAnimal; /* the one that goes away in a moment */
 
+EntitySwitch ownBodyHidden(hideOwnAsAnimal, [](const Entity &entity, bool on) {
+    if (areKnown(needs<natives::entityVisible, natives::entityFreeze>)) {
+        entity.setVisible(!on);
+        entity.setFrozen(on);
+    }
+});
+
 void removeLeftAnimal() {
     if (leftAnimal && Player::current() != leftAnimal) {
         leftAnimal.remove();
@@ -68,8 +76,26 @@ void leaveMadeAnimal() {
     Scheduler::later({.frames = settleFrames}, removeLeftAnimal);
 }
 
+void restoreBodyNow(const Person &body) {
+    if (body && areKnown(needs<natives::entityVisible, natives::entityFreeze>)) {
+        body.setVisible(true);
+        body.setFrozen(false);
+    }
+}
+
+/* Re-applies visibility/unfreeze right after switching back and again once the engine finishes settling. */
+void restoreOwnBody(const Person &body) {
+    ownBodyHidden.update({});
+    restoreBodyNow(body);
+    Scheduler::later({.frames = 15}, [body] { restoreBodyNow(body); });
+    Scheduler::later({.frames = 45}, [body] { restoreBodyNow(body); });
+}
+
 bool moveInto(const Person &person) {
     const Player before = Player::current();
+    const bool wasAnimal = isInMadeAnimal;
+    const Vec3 spot = before.position();
+    const Vec3 facing = before.forward();
     keep(before);
     keep(person);
     if (!become(person)) {
@@ -80,6 +106,11 @@ bool moveInto(const Person &person) {
         leaveMadeAnimal();
     }
     if (person == own) {
+        if (wasAnimal) {
+            person.setPosition(spot);
+            turnEntityTo(person, facing);
+        }
+        restoreOwnBody(person);
         own = {};
     } else if (!own.handle()) {
         own = before;
@@ -111,10 +142,20 @@ void goBack() {
         showHelp("You are in your own body.");
     } else if (!own) {
         showHelp("Your body is gone. Load your save to get it back.");
-    } else if (become(own)) {
-        own = {};
-        if (isInMadeAnimal) {
-            leaveMadeAnimal();
+    } else {
+        const Player animal = Player::current();
+        const bool wasAnimal = isInMadeAnimal;
+        const Vec3 spot = animal.position();
+        const Vec3 facing = animal.forward();
+        const Person target = own;
+        if (become(target)) {
+            if (wasAnimal) {
+                target.setPosition(spot);
+                turnEntityTo(target, facing);
+                leaveMadeAnimal();
+            }
+            restoreOwnBody(target);
+            own = {};
         }
     }
 }
@@ -125,6 +166,12 @@ void animalAppeared(const Person &animal) {
     } else if (moveInto(animal)) {
         madeAnimal = animal;
         isInMadeAnimal = true;
+        if (hideOwnAsAnimal && own) {
+            if (areKnown(needs<natives::pedStopTasks>)) {
+                own.stop();
+            }
+            ownBodyHidden.update(own);
+        }
     } else {
         animal.remove();
     }
@@ -271,6 +318,7 @@ float heldSeconds; /* how long Square is held */
 
 void frame() {
     constexpr float holdSeconds = 1.0F;
+    ownBodyHidden.update(isInMadeAnimal && own ? own : Entity{});
     animalAttack.update(Player::current());
     if (!holdSquare || !padInput().isHeld(buttons::square)) {
         heldSeconds = 0.0F;
@@ -284,6 +332,7 @@ void frame() {
 }
 
 void reset() {
+    ownBodyHidden.update({});
     own = {};
     madeAnimal = {};
     leftAnimal = {};
@@ -299,6 +348,7 @@ constexpr Setting settings[] = {
     {"possess_radius", radius, radiusRange},
     {"possess_hold_square", holdSquare, false},
     {"possess_animal_attack", attacksAsAnimal, false},
+    {"hide_body_as_animal", hideOwnAsAnimal, true},
 };
 
 constexpr const OffsetId *possessNeeds = needs<menu::natives::playerBecome, natives::entityKeep, nearbyNeeds>;
@@ -329,6 +379,8 @@ constexpr Item items[] = {
 };
 
 } // namespace
+
+bool hideOwnAsAnimal = true;
 
 bool isInAnotherBody() {
     return static_cast<bool>(own);

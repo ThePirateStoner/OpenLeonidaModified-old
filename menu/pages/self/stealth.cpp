@@ -63,6 +63,11 @@ constexpr Item items[] = {
         .needs(alphaNeeds)
         .about("Only changes how you look; use Incognito mode so that nobody notices you"),
     Number("Invisible alpha (%)", visibility, visibilityRange)
+        .onChange([] {
+            if (invisible) {
+                hide(Player::current(), true);
+            }
+        })
         .needs(alphaNeeds)
         .about("How much of you can still be seen: 0 is nothing"),
 };

@@ -40,8 +40,9 @@ void CodeHook::install() const {
         return;
     }
     request->place = place_.get();
-    request->routine = reinterpret_cast<uint64_t>(routine_);
+    request->routine = flags_ == 1 ? reinterpret_cast<uint64_t>(postRoutine_) : reinterpret_cast<uint64_t>(routine_);
     request->codeSize = codeSize_;
+    request->flags = flags_;
     for (uint32_t i = 0; i < codeSize_; i++) {
         request->code[i] = code_[i];
     }

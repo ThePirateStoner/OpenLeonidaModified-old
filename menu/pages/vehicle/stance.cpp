@@ -203,6 +203,9 @@ int32_t steps[measureCount];
 int32_t tyreColour;
 uint32_t changedAt;
 bool isSettling;
+bool stayLow;
+Vehicle stayedLowFor;
+uint32_t stayedLowPart;
 
 void showValuesOf(const Stance &stance) {
     for (int32_t i = 0; i < measureCount; i++) {
@@ -289,6 +292,28 @@ void frame() {
     if (frameNumber() % framesBetween != 0) {
         return;
     }
+    if (stayLow) {
+        const Vehicle driven = Player::current().vehicle();
+        if (driven) {
+            const uint32_t current = driven.partIn(PartSlot::Suspension).id;
+            if (driven != stayedLowFor) {
+                stayedLowFor = driven;
+                stayedLowPart = stepOf(0, Axle::Both, current) < 0 ? current : 0;
+            } else if (stepOf(0, Axle::Both, current) < 0) {
+                stayedLowPart = current;
+            }
+            if (stayedLowPart != 0) {
+                driven.fit({.id = stayedLowPart, .slot = PartSlot::Suspension});
+                menu::natives::entityWake.call(driven);
+            }
+        } else {
+            stayedLowFor = {};
+            stayedLowPart = 0;
+        }
+    } else {
+        stayedLowFor = {};
+        stayedLowPart = 0;
+    }
     if (isSettling) {
         menu::natives::entityWake.call(shown);
         isSettling = frameNumber() - changedAt < settleFrames;
@@ -299,6 +324,10 @@ void frame() {
         showValues();
     }
 }
+
+constexpr Setting settings[] = {
+    {"stay_low", stayLow, false},
+};
 
 constexpr const OffsetId *partNeeds = needs<Vehicle::partNeeds, menu::natives::entityWake>;
 
@@ -315,6 +344,13 @@ constexpr Item items[] = {
         .needs(partNeeds)
         .about("The wheels that the rows below change"),
     measureItem("Ride height", 0),
+    Toggle("Stay low (no air suspension)", stayLow)
+        .onChange([] {
+            stayedLowFor = {};
+            stayedLowPart = 0;
+        })
+        .needs(partNeeds)
+        .about("Keeps a lowered suspension part fitted while you drive"),
     measureItem("Camber", 1).about("How far the wheels lean in or out"),
     measureItem("Track width", 2).about("How far apart the left and right wheels are"),
     measureItem("Rim size", 3).about("The metal part of the wheel, without the tyre"),
@@ -328,6 +364,14 @@ constexpr Item items[] = {
 
 } // namespace
 
-const Feature stanceFeature = {.frame = frame};
+const Feature stanceFeature = {
+    .settings = settings,
+    .init =
+        [] {
+            stayedLowFor = {};
+            stayedLowPart = 0;
+        },
+    .frame = frame,
+};
 
 const Page stancePage = {.title = "Stance & Wheels", .items = items, .opened = open, .hasFixedRows = true};

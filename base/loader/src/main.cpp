@@ -12,6 +12,7 @@
 
 #include "ol_build.hpp"
 #include "ol_loader/code_hooks.hpp"
+#include "ol_loader/emote_server.hpp"
 #include "ol_loader/files.hpp"
 #include "ol_loader/inject.hpp"
 #include "ol_loader/log.hpp"
@@ -209,6 +210,7 @@ int main() {
     CoreMailbox mailbox(game->process, core->shared);
     const CodeHooks codeHooks(game->process, core->shared + offsetof(SharedBlock, codeHooks), core->codeHooks);
     MusicPlayer music(game->process, core->shared + offsetof(SharedBlock, music), files::music);
+    EmoteServer emotes(game->process, core->shared + offsetof(SharedBlock, emotes), std::string(files::folder) + "/vi_emotes");
     constexpr uint32_t stepsBetweenPolls = 5;
     for (uint32_t step = 0; !game->process.isGone(); step++) {
         const bool isPollDue = step % stepsBetweenPolls == 0;
@@ -218,6 +220,9 @@ int main() {
         }
         if (isPollDue || music.isPlaying()) {
             music.poll();
+        }
+        if (isPollDue || emotes.isPlaying()) {
+            emotes.poll();
         }
         usleep(10'000);
     }

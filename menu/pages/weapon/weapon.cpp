@@ -1,6 +1,8 @@
 #include "weapon/weapon.hpp"
 
 #include "weapon/crosshair.hpp"
+#include "weapon/ranges.hpp"
+#include "weapon/weapon_lp.hpp"
 
 using namespace ol;
 
@@ -51,9 +53,14 @@ const Setting settings[] = {
 
 constexpr Item items[] = {
     Submenu("Give weapon", givePage).icon(icons::gun),
+    giveAllGunsItem,
+    giveAllGunsAndToolsItem,
+    dropWeaponPageItem,
+    dropWeaponInHandsItem,
     Submenu("Special weapons", variantsPage)
         .icon(icons::gun)
         .about("Weapons with a look of their own, such as those of the characters"),
+    Submenu("Shooting ranges", rangesPage).icon(icons::trophy),
     Submenu("Weapon Editor (held gun)", editorPage)
         .icon(icons::gunSwap)
         .about("Attachments, colours and finishes for the gun in your hand"),

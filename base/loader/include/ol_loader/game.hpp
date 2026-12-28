@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "ol_loader/builds.hpp"
 #include "ol_loader/process.hpp"
@@ -14,6 +15,7 @@ struct Game {
     std::string title;
     const Build *build = nullptr;
     uint64_t base = 0;
+    std::vector<uint64_t> natives; /* live native addresses after settleNatives() */
 
     [[nodiscard]] uint64_t address(AddressId id) const { return build->entry(id.index, base); }
     [[nodiscard]] uint64_t value(ValueId id) const { return build->entry(id.index, base); }
@@ -40,6 +42,9 @@ GameCheck checkGame();
 /* Whether a slot in the game's data holds the game's own routine, or one that another tool put there and that a hook
  * will call in turn. */
 bool isExpectedIn(const Game &game, uint64_t slotValue, AddressId routine);
+
+/* Resolves live native addresses, searching RAM by UID for any menu:: native missing or mismatched. */
+void settleNatives(Game &game);
 
 /* Logs what is not where the offsets say. */
 void logMismatches(const Game &game);

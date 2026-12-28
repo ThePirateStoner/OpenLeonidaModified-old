@@ -20,20 +20,31 @@ Clip chosen;
 /* What the menu shows about the clip that was played last. */
 class NowPlaying {
   public:
-    void start() { seenAt_ = frameNumber(); }
-    void stop() { progress_ = -1.0F; }
+    void start() {
+        clip_ = chosen;
+        progress_ = 0.0F;
+        seenAt_ = frameNumber();
+    }
+    void stop() {
+        progress_ = -1.0F;
+        clip_ = {};
+    }
+    [[nodiscard]] bool isPlaying(const Clip &clip) const { return progress_ >= 0.0F && clip_ == clip; }
 
-    /* Call it in every frame. */
-    void update() {
+    /* Call it in every frame. Returns true if it just stopped playing. */
+    bool update() {
+        const bool wasPlaying = progress_ >= 0.0F;
         const Person person = animated::firstOfPeople();
         const bool canAsk = chosen && person && areKnown(needs<menu::natives::animationProgress>);
         const float progress = canAsk ? chosen.progress(person) : 0.0F;
         if (progress > 0) {
             seenAt_ = frameNumber();
             progress_ = progress;
-        } else if (frameNumber() - seenAt_ > patience) {
+        } else if (wasPlaying && frameNumber() - seenAt_ > patience) {
             stop();
+            return true;
         }
+        return false;
     }
 
     void write(TextWriter &out) const {
@@ -49,9 +60,12 @@ class NowPlaying {
 
     float progress_ = -1.0F;
     uint32_t seenAt_ = 0;
+    Clip clip_;
 };
 
 NowPlaying nowPlaying;
+Catalog clipsCatalog;
+Catalog favouritesCatalog;
 
 void start() {
     constexpr float blendSeconds[] = {0.25F, 0.5F, 1.0F};
@@ -60,6 +74,8 @@ void start() {
         chosen.play(person, blendSeconds[blend], loop);
     }
     nowPlaying.start();
+    clipsCatalog.refresh();
+    favouritesCatalog.refresh();
     if (people.size() == 0) {
         showHelp("There is nobody on foot to play it.");
     }
@@ -71,10 +87,17 @@ void stop() {
     loader.cancel();
     nowPlaying.stop();
     animated::stopPeople();
+    clipsCatalog.refresh();
+    favouritesCatalog.refresh();
 }
 
 void choose(const CatalogEntry &entry) {
-    chosen = Clip::of(entry);
+    const Clip next = Clip::of(entry);
+    if (nowPlaying.isPlaying(next)) {
+        stop();
+        return;
+    }
+    chosen = next;
     loader.load(chosen);
 }
 
@@ -105,15 +128,19 @@ void openClips(const Page &page);
 
 Page clipsPage = {.title = "Clips", .opened = openClips, .keepsRows = true};
 
+bool isClipPlaying(const CatalogEntry &entry) {
+    return nowPlaying.isPlaying(Clip::of(entry));
+}
+
 void openClips(const Page & /*page*/) {
-    static Catalog clips;
-    clips = {
+    clipsCatalog = {
         .groups = clipGroups,
         .choose = choose,
         .needs = playNeeds,
         .above = &favouriteItem,
+        .isMarked = isClipPlaying,
     };
-    clips.open(clipsPage);
+    clipsCatalog.open(clipsPage);
 }
 
 void openFavourites(const Page &page);
@@ -123,15 +150,19 @@ Page favouritesPage = {.title = "Favourite clips", .opened = openFavourites};
 void openFavourites(const Page & /*page*/) {
     static CatalogEntry entries[favouriteClips::most];
     static CatalogGroup group;
-    static Catalog favourites;
     const int32_t size = favouriteClips::size();
     for (int32_t i = 0; i < size; i++) {
         const Clip clip = favouriteClips::at(i);
         entries[i] = {.name = nameOf(clip), .id = clip.id()};
     }
     group.entries = {entries, size};
-    favourites = {.groups = {&group, 1}, .choose = choose, .needs = playNeeds};
-    favourites.openGroup(favouritesPage, 0);
+    favouritesCatalog = {
+        .groups = {&group, 1},
+        .choose = choose,
+        .needs = playNeeds,
+        .isMarked = isClipPlaying,
+    };
+    favouritesCatalog.openGroup(favouritesPage, 0);
     if (size == 0) {
         showHelp("You have no favourite clips yet.");
     }
@@ -171,7 +202,10 @@ const Feature animationsFeature = {
     .frame =
         [] {
             loader.update();
-            nowPlaying.update();
+            if (nowPlaying.update()) {
+                clipsCatalog.refresh();
+                favouritesCatalog.refresh();
+            }
         },
 };
 

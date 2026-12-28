@@ -181,6 +181,10 @@ void fillMenu(View &view, const Navigation &navigation) {
     view.menuOpen = true;
     view.card = isPreviewVisible();
     view.hasPicture = lastPreviewDrawing(view.picture);
+    if (view.card && page.cardStats && page.items.contains(level.cursor) &&
+        page.items[level.cursor].kind() != ItemKind::Section) {
+        view.cardStatCount = clamp(page.cardStats(page.items[level.cursor], view.cardStats, mostCardStats), 0, mostCardStats);
+    }
     TextWriter(view.title).append(page.title);
     TextWriter(view.version).append("v", version::menu);
     TextWriter(view.position).append(pagePosition(page, level.cursor), "/", pagePosition(page, page.items.size() - 1));

@@ -20,6 +20,7 @@ bool jump;
 bool flying;
 int32_t flyingSpeed; /* km/h */
 int32_t throttleSpeed;
+int32_t faneSpeed;
 bool stickToGround;
 int32_t gravityChoice;
 bool slowJumps;
@@ -42,12 +43,29 @@ void boost() {
     }
 }
 
+constexpr const char *faneSpeedNames[] = {"Off", "50 km/h", "80 km/h", "120 km/h", nullptr};
+constexpr float faneSpeeds[] = {0.0F, 50.0F, 80.0F, 120.0F};
+static_assert(count(faneSpeedNames) == count(faneSpeeds) + 1, "one name for each FAN-E speed");
+
+bool isNitroRefused(VehicleModel model) {
+    return model == VehicleModel::Pumper || model == VehicleModel::Wheelchair;
+}
+
 void useNitro(const Vehicle &vehicle) {
     constexpr float power = 30.0F; /* metres per second, in each second */
     constexpr float lasts = 4.0F;  /* seconds */
     constexpr float refill = 12.0F;
     static float left = lasts;
+    static Vehicle warned;
     const float seconds = frameSeconds();
+    if (isNitroRefused(static_cast<VehicleModel>(vehicle.model()))) {
+        if (padInput().isHeld(buttons::l3) && warned != vehicle) {
+            warned = vehicle;
+            showHelp("Nitro is disabled on this vehicle because it crashes the game.");
+        }
+        return;
+    }
+    warned = {};
     if (!padInput().isHeld(buttons::l3)) {
         left = clamp(left + (seconds * lasts / refill), 0.0F, lasts);
     } else if (endlessNitro || left > 0.0F) {
@@ -68,10 +86,10 @@ void fly(const Vehicle &vehicle) {
 }
 
 /* Faster than the engine alone, while R2 is held. */
-void helpThrottle(const Vehicle &vehicle) {
+void helpThrottle(const Vehicle &vehicle, float targetKmh) {
     constexpr float power = 15.0F;
     const float speed = vehicle.velocity().horizontalLength() * kmh;
-    if (padInput().isHeld(buttons::r2) && speed < static_cast<float>(throttleSpeed)) {
+    if (padInput().isHeld(buttons::r2) && speed < targetKmh) {
         vehicle.push(vehicle.forward(), power * frameSeconds());
     }
 }
@@ -162,8 +180,8 @@ void frame() {
     speedometer::draw();
     crowd::update();
     updateDiving();
-    const bool isAnyOn = nitro || jump || flying || throttleSpeed != 0 || stickToGround || gravityChoice != 0 ||
-                         slowJumps || airDrive || waterDrive;
+    const bool isAnyOn = nitro || jump || flying || throttleSpeed != 0 || faneSpeed != 0 || stickToGround ||
+                         gravityChoice != 0 || slowJumps || airDrive || waterDrive;
     if (!isAnyOn) {
         return;
     }
@@ -178,7 +196,9 @@ void frame() {
         vehicle.push(up, jumpSpeed);
     }
     if (throttleSpeed != 0) {
-        helpThrottle(vehicle);
+        helpThrottle(vehicle, static_cast<float>(throttleSpeed));
+    } else if (faneSpeed != 0 && static_cast<VehicleModel>(vehicle.model()) == VehicleModel::FANE) {
+        helpThrottle(vehicle, faneSpeeds[faneSpeed]);
     }
     if (flying && padInput().isHeld(buttons::r1)) {
         fly(vehicle);
@@ -198,6 +218,7 @@ const Setting settings[] = {
     {"flying_car", flying, false},
     {"flying_speed", flyingSpeed, flyingRange},
     {"throttle_boost", throttleSpeed, throttleRange},
+    {"fane_top_speed", faneSpeed, faneSpeedNames, 0},
     {"stick_to_ground", stickToGround, false},
     {"vehicle_gravity", gravityChoice, gravityNames, 0},
     {"lift_car", lift, liftRange},
@@ -225,6 +246,9 @@ constexpr Item items[] = {
     Number("R2 boost to (km/h, 0 = off)", throttleSpeed, throttleRange)
         .needs(speedNeeds)
         .about("Hold R2 to get faster than the engine alone, up to this speed"),
+    Choice("E-scooter top speed (FAN-E)", faneSpeed, faneSpeedNames)
+        .needs(speedNeeds)
+        .about("Hold R2 on a FAN-E scooter to ride up to this speed"),
     Section("Ground, air, water"),
     Toggle("Stick to ground", stickToGround).needs(speedNeeds).about("Pushes the car down when it leaves the road"),
     Toggle("Drive in air", airDrive)

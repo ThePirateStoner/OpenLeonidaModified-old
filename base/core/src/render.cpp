@@ -378,7 +378,9 @@ class MenuObjects {
     RowObjects categories_[mostRows];
     gfx::MaskedLayer cardLayer_; /* the bars around the preview picture */
     gfx::Shape cardSheet_;       /* behind the texts, and behind a picture with holes */
-    gfx::Text cardTexts_[2];     /* title and caption */
+    gfx::Text cardTexts_[2];                 /* title and caption */
+    gfx::Text cardStatLabels_[mostCardStats]; /* stat names below the caption */
+    gfx::Text cardStatValues_[mostCardStats]; /* stat values below the caption */
     gfx::Text overlay_[mostOverlayLines];
     int32_t overlayUsed_ = 0; /* how many lines have had a text; the others show nothing */
     bool ready_ = false;
@@ -475,8 +477,16 @@ bool MenuObjects::buildFront() {
 }
 
 bool MenuObjects::buildCard() {
-    return cardLayer_.create(menu_) && cardSheet_.create(cardLayer_) && cardTexts_[0].create(menu_, textShadow_) &&
-           cardTexts_[1].create(menu_, textShadow_);
+    if (!cardLayer_.create(menu_) || !cardSheet_.create(cardLayer_) || !cardTexts_[0].create(menu_, textShadow_) ||
+        !cardTexts_[1].create(menu_, textShadow_)) {
+        return false;
+    }
+    for (int32_t i = 0; i < mostCardStats; i++) {
+        if (!cardStatLabels_[i].create(menu_, textShadow_) || !cardStatValues_[i].create(menu_, textShadow_)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool MenuObjects::loadImages() {
@@ -656,10 +666,16 @@ void MenuObjects::updateCard(const Panel &panel, const View &view) const {
     cardLayer_.setVisible(view.card);
     cardTexts_[0].setVisible(view.card);
     cardTexts_[1].setVisible(view.card);
+    const int32_t statCount = view.card ? clamp(view.cardStatCount, 0, mostCardStats) : 0;
+    for (int32_t i = 0; i < mostCardStats; i++) {
+        const bool show = i < statCount;
+        cardStatLabels_[i].setVisible(show);
+        cardStatValues_[i].setVisible(show);
+    }
     if (!view.card) {
         return;
     }
-    const Card card(view.theme, panel);
+    const Card card(view.theme, panel, statCount);
     cardLayer_.mask().clear();
     cardLayer_.mask().drawRound(card.frame, panel.radius, white);
     cardSheet_.clear();
@@ -679,6 +695,39 @@ void MenuObjects::updateCard(const Panel &panel, const View &view) const {
         drawBar(cardSheet_, boxes[i]);
         cardTexts_[i].place(Html(Align::Center, titleSpan(view.theme, texts[i], size)).text(),
                             textLine(boxes[i], size));
+    }
+    if (statCount > 0) {
+        const Box statsBg = {.x = card.frame.x, .y = card.caption.bottom(), .width = card.frame.width,
+                             .height = card.frame.bottom() - card.caption.bottom()};
+        cardSheet_.drawRound(statsBg, 0.0F, colorOf(view.theme, ColoredPart::Background),
+                             opacity(view.theme.backgroundOpacity));
+        const float padX = panel.scale * paddingLeft;
+        const float barHeight = panel.scale * 9.0F;
+        const float barRadius = barHeight * 0.5F;
+        const int32_t statSize = fontSize(panel, 22.0F);
+        const auto font = static_cast<TextFont>(view.theme.rowFont);
+        const uint32_t labelColor = colorOf(view.theme, ColoredPart::RowText);
+        const uint32_t valColor = colorOf(view.theme, ColoredPart::ValueText);
+        for (int32_t i = 0; i < statCount; i++) {
+            const CardStat &stat = view.cardStats[i];
+            const Box row = card.statRow(i);
+            const Box textBox = {.x = row.x + padX, .y = row.y, .width = row.width - (2.0F * padX),
+                                 .height = row.height - barHeight - (panel.scale * 6.0F)};
+            const TextSpan lSpan = {.text = stat.label, .size = statSize, .color = labelColor, .font = font};
+            const TextSpan vSpan = {.text = stat.value, .size = statSize, .color = valColor, .font = font};
+            cardStatLabels_[i].place(Html(Align::Left, lSpan).text(), textLine(textBox, statSize));
+            cardStatValues_[i].place(Html(Align::Right, vSpan).text(), textLine(textBox, statSize));
+            const Box track = {.x = textBox.x, .y = row.bottom() - barHeight - (panel.scale * 4.0F),
+                               .width = textBox.width, .height = barHeight};
+            cardSheet_.drawRound(track, barRadius, white, 0.16);
+            const float fill = clamp(stat.fill, 0.0F, 1.0F);
+            if (fill > 0.0F) {
+                const Box filled = {.x = track.x, .y = track.y, .width = track.width * fill, .height = track.height};
+                useColors(view.theme, ColoredPart::SelectionLeft, ColoredPart::SelectionRight, 0.95);
+                gradient_.place(track);
+                cardSheet_.drawRound(filled, barRadius, gradient_);
+            }
+        }
     }
 }
 

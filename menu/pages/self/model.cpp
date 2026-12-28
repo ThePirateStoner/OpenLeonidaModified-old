@@ -488,6 +488,9 @@ constexpr Item items[] = {
     Action("Back to my character", goBack)
         .needs(modelNeeds)
         .about("Also gives back the clothes you wore before the change"),
+    Toggle("Hide my body as an animal", hideOwnAsAnimal)
+        .needs(needs<natives::entityVisible, natives::entityFreeze>)
+        .about("Hides and freezes your character while playing as an animal"),
     Toggle("Keep my weapons in a new body", keepWeapons)
         .needs(needs<carriedNeeds, Inventory::weaponNeeds>)
         .about("Gives back the weapons that a new model does not have"),

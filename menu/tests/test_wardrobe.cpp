@@ -323,3 +323,32 @@ TEST(picksClothesWhileTheOutfitIsLocked) {
     test::press(buttons::circle);
     test::choose("Lock outfit");
 }
+
+TEST(stripsFormattingTagsFromHairAndColours) {
+    test::start();
+    FakeWardrobe wardrobe;
+    wardrobe.sell(100, ClothesSlot::Hair, FakeWardrobe::women, FakeWardrobe::body);
+    wardrobe.sell(101, ClothesSlot::Hair, FakeWardrobe::women, FakeWardrobe::body);
+    wardrobe.sell(102, ClothesSlot::Hair, FakeWardrobe::women, FakeWardrobe::body);
+    wardrobe.sell(103, ClothesSlot::TShirts, FakeWardrobe::women);
+    wardrobe.sell(104, ClothesSlot::Trousers, FakeWardrobe::women);
+    wardrobe.name(100, "~b~Blonde~s~", "90~case_lower~s~case_end~ Beachy Waves");
+    wardrobe.name(101, "Brown", "90<case_lower>s<case_end> Beachy Waves");
+    wardrobe.name(102, "Black", "90{case_lower}s{case_end} Beachy Waves");
+    wardrobe.wear({103, 104});
+    test::openMenu();
+    test::choose("Self Menu");
+    test::choose("Player Model Menu");
+    test::choose("Wardrobe Menu");
+    test::choose("Hair & beard");
+    test::choose("Hair styles");
+    CHECK(test::select("90s Beachy Waves"));
+    CHECK(!test::shows("case_lower"));
+    CHECK(!test::shows("case_end"));
+    CHECK(test::shows(">2/2<"));
+    CHECK(test::shows("Blonde"));
+    test::press(buttons::padRight);
+    CHECK(test::shows("Brown"));
+    test::press(buttons::padRight);
+    CHECK(test::shows("Black"));
+}

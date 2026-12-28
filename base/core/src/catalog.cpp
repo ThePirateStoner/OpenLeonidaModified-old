@@ -1,4 +1,6 @@
 #include "ol/catalog.hpp"
+#include "ol/icons.hpp"
+#include "ol/input.hpp"
 
 namespace ol {
 
@@ -6,6 +8,7 @@ namespace {
 
 /* One catalog is open at a time, so all of them share these. */
 const Catalog *current;
+const CatalogGroup *currentGroup;
 Item groupItems[Catalog::mostGroups + 1 + Catalog::mostExtra]; /* with the items above them */
 char groupLabels[Catalog::mostGroups][64];
 Page groupPages[Catalog::mostGroups];
@@ -15,6 +18,10 @@ size_t gameNamesLength;
 
 Texture pictureOf(const Item &item) {
     return item.context<CatalogEntry>().picture;
+}
+
+int32_t cardStatsOf(const Item &item, CardStat *out, int32_t most) {
+    return current && current->cardStats ? current->cardStats(item.context<CatalogEntry>(), out, most) : 0;
 }
 
 void choose(const Item &item) {
@@ -48,10 +55,12 @@ const char *nameOf(const CatalogEntry &entry) {
 }
 
 void writeEntries(const CatalogGroup &group) {
+    currentGroup = &group;
     gameNamesLength = 0;
     for (int32_t i = 0; i < itemsOf(group).size(); i++) {
         const CatalogEntry &entry = group.entries[i];
-        entryItems[i] = Action(nameOf(entry), choose).with(&entry).needs(current->needs);
+        const Item row = Action(nameOf(entry), choose).with(&entry).needs(current->needs);
+        entryItems[i] = current->isMarked && current->isMarked(entry) ? row.icon(icons::check, colors::green) : row;
     }
 }
 
@@ -65,7 +74,22 @@ void Catalog::openGroup(Page &page, int32_t group) const {
     current = this;
     page.items = itemsOf(groups[group]);
     page.picture = pictureOf;
+    page.cardStats = cardStats ? cardStatsOf : nullptr;
     writeEntries(groups[group]);
+}
+
+void Catalog::refresh() const {
+    if (current == this && currentGroup) {
+        writeEntries(*currentGroup);
+    }
+}
+
+const CatalogEntry *selectedCatalogEntry() {
+    const Item *item = selectedItem();
+    if (!item || item < entryItems || item >= entryItems + Catalog::mostEntries) {
+        return nullptr;
+    }
+    return &item->context<CatalogEntry>();
 }
 
 void Catalog::open(Page &page) const {
@@ -85,6 +109,7 @@ void Catalog::open(Page &page) const {
             .items = itemsOf(group),
             .opened = openGroupPage,
             .picture = pictureOf,
+            .cardStats = cardStats ? cardStatsOf : nullptr,
             .keepsRows = true,
         };
         groupItems[used++] = Submenu(groupLabels[i], groupPages[i]).icon(group.icon);

@@ -1,6 +1,7 @@
 #include "core/music.hpp"
 
 #include "core/atomic.hpp"
+#include "core/emotes.hpp"
 #include "core/host.hpp"
 #include "ol/memory.hpp"
 
@@ -101,19 +102,27 @@ void playMusicInto(uintptr_t sound) {
     constexpr uintptr_t stationAt = 0x34;
     constexpr uintptr_t channelsAt = 0x78;
 
-    const uint16_t station = replaced.load();
-    if (station == 0 || memory::read<uint16_t>(sound + stationAt) != station) {
-        return;
-    }
-    const auto channels = clamp<int32_t>(memory::read<uint16_t>(sound + channelsAt), 0, mostChannels);
-    const MusicReader::Block *const music = reader.next();
+    const int32_t channels = clamp<int32_t>(memory::read<uint16_t>(sound + channelsAt), 0, mostChannels);
+    uint16_t bufferIndices[mostChannels] = {};
     for (int32_t channel = 0; channel < channels; channel++) {
         const uintptr_t place = sound + buffersAt + (static_cast<uintptr_t>(channel) * sizeof(uint16_t));
-        float *const samples = samplesOf(memory::read<uint16_t>(place));
-        for (uint32_t i = 0; samples && i < blockSize; i++) {
-            samples[i] = music ? sampleOf((*music)[i], channel, channels) : 0.0F;
-        }
+        bufferIndices[channel] = memory::read<uint16_t>(place);
     }
+
+    const uint16_t station = replaced.load();
+    const bool isRadio = station != 0 && memory::read<uint16_t>(sound + stationAt) == station;
+    if (isRadio) {
+        const MusicReader::Block *const music = reader.next();
+        for (int32_t channel = 0; channel < channels; channel++) {
+            float *const samples = samplesOf(bufferIndices[channel]);
+            for (uint32_t i = 0; samples && i < blockSize; i++) {
+                samples[i] = music ? sampleOf((*music)[i], channel, channels) : 0.0F;
+            }
+        }
+        return;
+    }
+
+    static_cast<void>(playEmoteAudioInto(sound, channels, bufferIndices));
 }
 
 void resetMusic() {

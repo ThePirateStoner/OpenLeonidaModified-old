@@ -68,6 +68,8 @@ struct View {
     ViewRow categories[mostRows];
     Hints hints;
     bool card = false; /* the picture of the selected row; see preview.hpp */
+    int32_t cardStatCount = 0;
+    CardStat cardStats[mostCardStats];
     bool hasPicture = false;
     Drawing picture = {};
     Overlay overlay;

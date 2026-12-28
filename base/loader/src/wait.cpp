@@ -3,8 +3,12 @@
 #include <chrono>
 #include <thread>
 
+#include "ol_loader/files.hpp"
 #include "ol_loader/log.hpp"
+#include "ol_loader/physical.hpp"
+#include "ol_loader/start.hpp"
 #include "ol_loader/story.hpp"
+#include "ol_version.hpp"
 
 namespace ol::loader {
 
@@ -61,20 +65,79 @@ const char *findMissing(const Game &game, bool isRunning) {
     return isRunning ? nullptr : "frames to advance";
 }
 
+bool writeScale(const Process &process, uint64_t address, Bytes bytes) {
+    return process.hidesCode() ? writePhysical(process, address, bytes) : process.write(address, bytes);
+}
+
+/* Changes what the game only reads while it starts, as soon as its data is there. */
+class StartChanges {
+  public:
+    /* Only when the game was seen to start: later it has used the old numbers already. */
+    void gameIsMissing() { isWaiting_ = true; }
+
+    [[nodiscard]] bool isWaiting() const { return isWaiting_; }
+
+    /* Says so when another resolution is chosen than the game started with. It is too late to change that now. */
+    void gameIsReady(const Game &game) const {
+        if (tries_ > 0 || game.build->value[menu::addresses::renderScales.index] == unknownOffset) {
+            return;
+        }
+        const float scale = wantedScale(readFile(files::settings).value_or(""));
+        if (!isScaleSet(game.process, game.address(menu::addresses::renderScales), scale)) {
+            log("start: the game was running already, so the chosen resolution is not on");
+            notify("Your resolution is not on. Close the game, send the menu, then start the game.");
+        }
+    }
+
+    void poll(const Game &game) {
+        constexpr int32_t mostTries = 600;
+        if (!isWaiting_ || !game.build || game.base == 0) {
+            return;
+        }
+        if (game.build->value[menu::addresses::renderScales.index] == unknownOffset) {
+            isWaiting_ = false;
+            return;
+        }
+        const float scale = wantedScale(readFile(files::settings).value_or(""));
+        const StartState state = setScale(game.process, game.address(menu::addresses::renderScales), scale, writeScale);
+        tries_++;
+        if (state == StartState::NotYet && tries_ < mostTries) {
+            return;
+        }
+        isWaiting_ = false;
+        const auto thousandths = static_cast<int32_t>((scale * 1000.0F) + 0.5F);
+        const auto frame = game.process.read<uint32_t>(game.address(addresses::frameIndex)).value_or(0);
+        log("start: drawing at ", thousandths, " of 1000 of the picture: ",
+            state == StartState::Done ? "set" : state == StartState::NotYet ? "never found" : "REFUSED", " after ",
+            tries_, " tries, frame ", frame);
+        if (state != StartState::Done && scale != wantedScale("")) {
+            notify("The resolution could not be set. The game starts as usual.");
+        }
+    }
+
+  private:
+    bool isWaiting_ = false;
+    int32_t tries_ = 0;
+};
+
 } // namespace
 
 std::optional<Game> waitForGame() {
-    constexpr milliseconds poll = 500ms;
+    StartChanges changes;
+    milliseconds poll = 500ms;
     constexpr std::chrono::minutes startLimit = 2min;
     constexpr milliseconds loadLimit = 1min;
     milliseconds missing = 0ms;
     milliseconds loading = 0ms;
     for (;; std::this_thread::sleep_for(poll)) {
         const GameCheck check = checkGame();
+        changes.poll(check.game);
+        poll = check.state == GameState::Missing || changes.isWaiting() ? 50ms : 500ms;
         switch (check.state) {
         case GameState::Ready:
             log("probe: ", check.detail);
-            notify("Game found. The menu loads in story mode.");
+            changes.gameIsReady(check.game);
+            notify("Game found. The menu loads in story mode.\nDetected game version ", check.game.build->version);
             return check.game;
 
         case GameState::Unsupported:
@@ -98,6 +161,7 @@ std::optional<Game> waitForGame() {
                 notify("The game did not start. Send the menu again.");
                 return std::nullopt;
             }
+            changes.gameIsMissing();
             missing += poll;
             break;
 

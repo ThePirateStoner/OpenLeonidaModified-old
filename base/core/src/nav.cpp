@@ -195,13 +195,15 @@ Navigation::Navigation(const Page &firstPage, int32_t visibleRows, uint32_t open
 }
 
 void Navigation::releaseDirections() {
-    for (uint16_t &frames : heldFrames_) {
-        frames = 0;
+    for (int32_t i = 0; i < DirectionCount; i++) {
+        heldFrames_[i] = 0;
+        heldMicros_[i] = 0;
+        nextRepeatMicros_[i] = 0;
     }
 }
 
 /* A direction fires when pressed, then repeats while held, and faster after a while. */
-bool Navigation::fires(const Input &input, Direction direction) {
+bool Navigation::fires(const Input &input, Direction direction, float seconds) {
     constexpr uint32_t directionButtons[DirectionCount] = {
         buttons::padUp,
         buttons::padDown,
@@ -210,9 +212,32 @@ bool Navigation::fires(const Input &input, Direction direction) {
     };
     const uint32_t button = directionButtons[direction];
     uint16_t &frames = heldFrames_[direction];
+    uint32_t &micros = heldMicros_[direction];
+    uint32_t &nextRepeat = nextRepeatMicros_[direction];
     if (input.isPressed(button) || !input.isHeld(button)) {
         frames = 0;
+        micros = 0;
+        nextRepeat = 0;
         return input.isPressed(button);
+    }
+    if (seconds > 0.0F) {
+        constexpr uint32_t delayUs = 400'000;
+        constexpr uint32_t rateUs = 100'000;
+        constexpr uint32_t hurryUs = 2'000'000;
+        constexpr uint32_t rushUs = 4'000'000;
+        constexpr uint32_t hurryRateUs = 33'333;
+        const auto stepUs = static_cast<uint32_t>(seconds * 1'000'000.0F);
+        micros += stepUs < 100'000U ? stepUs : 100'000U;
+        if (nextRepeat == 0) {
+            nextRepeat = delayUs;
+        }
+        if (micros < nextRepeat) {
+            return false;
+        }
+        const uint32_t interval = micros >= hurryUs ? hurryRateUs : rateUs;
+        nextRepeat = micros + interval;
+        frames = micros >= rushUs ? rushAfter : (micros >= hurryUs ? hurryAfter : 0);
+        return true;
     }
     if (frames < UINT16_MAX) {
         frames++;
@@ -220,8 +245,8 @@ bool Navigation::fires(const Input &input, Direction direction) {
     return frames >= hurryAfter || (frames >= repeatDelay && (frames - repeatDelay) % repeatRate == 0);
 }
 
-bool Navigation::move(const Input &input, Direction direction, int32_t step) {
-    if (!fires(input, direction)) {
+bool Navigation::move(const Input &input, Direction direction, int32_t step, float seconds) {
+    if (!fires(input, direction, seconds)) {
         return false;
     }
     const uint16_t frames = heldFrames_[direction];
@@ -360,18 +385,18 @@ void Navigation::activate(const Item &item, NavigationEvents &events) {
     events.changed = events.changed || use == ItemUse::Changed;
 }
 
-void Navigation::handlePage(const Input &input, NavigationEvents &events) {
+void Navigation::handlePage(const Input &input, NavigationEvents &events, float seconds) {
     Level &level = current();
     keepOnPage(level);
     if (level.page->items.size() == 0) {
         return;
     }
-    const bool up = move(input, Up, -1);
-    const bool down = move(input, Down, 1);
+    const bool up = move(input, Up, -1, seconds);
+    const bool down = move(input, Down, 1, seconds);
     events.moved = events.moved || up || down;
 
-    const bool left = fires(input, Left);
-    const bool right = fires(input, Right);
+    const bool left = fires(input, Left, seconds);
+    const bool right = fires(input, Right, seconds);
     if (!left && !right && !input.isPressed(buttons::square | buttons::cross)) {
         return;
     }
@@ -395,7 +420,7 @@ void Navigation::handlePage(const Input &input, NavigationEvents &events) {
     }
 }
 
-NavigationEvents Navigation::update(const Input &input) {
+NavigationEvents Navigation::update(const Input &input, float seconds) {
     NavigationEvents events;
     if (openCombo_ != 0 && (input.held & openCombo_) == openCombo_ && input.isPressed(openCombo_)) {
         isOpen_ = !isOpen_;
@@ -421,7 +446,7 @@ NavigationEvents Navigation::update(const Input &input) {
         return events;
     }
     if (!input.isPressed(buttons::circle)) {
-        handlePage(input, events);
+        handlePage(input, events, seconds);
         finishFrame();
         events.searched = searchTap_.update(input, searchButton_);
         events.wheeled = wheelTap_.update(input, wheelButton_);

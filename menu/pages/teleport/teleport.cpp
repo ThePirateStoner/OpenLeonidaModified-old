@@ -3,7 +3,9 @@
 #include "teleport/saved_place.hpp"
 
 #include "common/game_marks.hpp"
+#include "teleport/collect.hpp"
 #include "teleport/locations.hpp"
+#include "teleport/unlock.hpp"
 
 using namespace ol;
 
@@ -120,6 +122,11 @@ constexpr Item items[] = {
         .about("One place for in between; there are more under Saved locations"),
     Action("Teleport to saved position", toSavedPosition).needs(needs<Player::teleportNeeds>),
     Submenu("Saved locations", placesPage),
+    Section("Collectibles & tours"),
+    Submenu("Collectibles", collectPage).icon(icons::pin),
+    Submenu("Unlock collectibles", unlockPage)
+        .icon(icons::lock)
+        .about("Marks them as found where you stand; cannot be undone"),
 };
 
 } // namespace

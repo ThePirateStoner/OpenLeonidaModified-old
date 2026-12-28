@@ -44,14 +44,25 @@ struct Panel {
     void divide(const Theme &theme, int32_t headerHeight, int32_t footerHeight);
 };
 
-/* The card beside the menu: a title, a picture twice as wide as high, and a caption. */
+/* The card beside the menu: a title, a picture twice as wide as high, a caption, and optional stat bars below. */
 struct Card {
     Box frame;
     Box title;
     Box picture;
     Box caption;
+    Box stats;
+    int32_t statCount = 0;
 
-    Card(const Theme &theme, const Panel &panel);
+    Card(const Theme &theme, const Panel &panel, int32_t statCount = 0);
+
+    [[nodiscard]] Box statRow(int32_t index) const {
+        if (statCount <= 0) {
+            return {};
+        }
+        const float rowHeight = stats.height / static_cast<float>(statCount);
+        return {.x = stats.x, .y = stats.y + (static_cast<float>(index) * rowHeight), .width = stats.width,
+                .height = rowHeight};
+    }
 };
 
 /* Pulls the offsets back to where the panel stops at the edge of the screen. */

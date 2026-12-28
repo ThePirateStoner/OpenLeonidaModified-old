@@ -72,6 +72,7 @@ Switch switches[] = {
 };
 
 void init() {
+    suppressMotionBlur = false;
     for (Switch &each : switches) {
         each.change.reset();
     }
@@ -84,7 +85,7 @@ void frame() {
             each.change.update(each.on);
         }
     }
-    setMotionBlur(!noMotionBlur);
+    setMotionBlur(!noMotionBlur && !suppressMotionBlur);
     setDepthOfField(!noDepthOfField);
 }
 
@@ -115,6 +116,8 @@ constexpr Item items[] = {
 };
 
 } // namespace
+
+bool suppressMotionBlur;
 
 const Feature cleanPictureFeature = {.settings = settings, .init = init, .frame = frame};
 

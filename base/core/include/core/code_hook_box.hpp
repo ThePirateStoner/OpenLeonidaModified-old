@@ -17,6 +17,7 @@ struct CodeHookBox {
         uint64_t routine;
         uint8_t code[mostCode]; /* what the game has there */
         uint32_t codeSize;
+        uint32_t flags; /* 0 = pre-hook (Registers &), 1 = post-call hook (void(uintptr_t rdi)) */
         State state;
     };
 

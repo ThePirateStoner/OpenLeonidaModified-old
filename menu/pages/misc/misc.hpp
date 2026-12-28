@@ -71,6 +71,7 @@ extern const ol::Feature effectsFeature;
 /* Clean Picture: takes away what the game puts over the picture */
 extern const ol::Page cleanPicturePage;
 extern const ol::Feature cleanPictureFeature;
+extern bool suppressMotionBlur;
 
 /* View & Camera and Screen Effects */
 extern const ol::Page viewPage;

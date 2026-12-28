@@ -9,7 +9,7 @@ PAYLOAD   := $(BUILD)/$(MENU_ID).elf
 
 # The version, and the commit that it was built from.
 COMMIT       = $(or $(shell git rev-parse --short HEAD 2>/dev/null),unknown)$(if $(shell git status --porcelain 2>/dev/null),-changed)
-RELEASE_FILE = $(BUILD)/release/$(MENU_NAME)Menu-v$(shell cat menu/VERSION)-$(COMMIT).elf
+RELEASE_FILE = $(BUILD)/release/OpenLeonidaModified.elf
 
 PY       ?= python3
 CXX_CORE ?= clang++
@@ -167,7 +167,7 @@ $(eval $(call TEST_BINARY,menu,$(TEST_CORE) $(SUPPORT) $(MENU_SRC) \
     $(call find,menu/tests,*.cpp),))
 $(eval $(call TEST_BINARY,loader,$(addprefix base/loader/src/,verify.cpp stub.cpp builds.cpp relocations.cpp song.cpp \
     mp3_decoder.cpp flac_decoder.cpp vorbis_decoder.cpp music_player.cpp code_hooks.cpp page_tables.cpp \
-    shared_memory.cpp) base/core/src/text.cpp base/tests/support/main.cpp $(wildcard base/tests/loader/*.cpp),-Ibase/loader/include \
+    shared_memory.cpp start.cpp) base/core/src/text.cpp base/tests/support/main.cpp $(wildcard base/tests/loader/*.cpp),-Ibase/loader/include \
     -isystem base/third_party))
 # With the real offsets, into a game that hides its code.
 $(eval $(call TEST_BINARY,hidden,$(addprefix base/loader/src/,verify.cpp stub.cpp builds.cpp tables.cpp game.cpp \

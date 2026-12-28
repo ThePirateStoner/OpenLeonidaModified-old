@@ -83,8 +83,8 @@ class Navigation {
     constexpr Navigation() = default;
     Navigation(const Page &firstPage, int32_t visibleRows, uint32_t openCombo);
 
-    /* Applies one frame of input. */
-    NavigationEvents update(const Input &input);
+    /* Applies one frame of input. When `seconds` is positive, held-direction repeat uses real time. */
+    NavigationEvents update(const Input &input, float seconds = 0.0F);
 
     void close() { isOpen_ = false; }
 
@@ -143,13 +143,13 @@ class Navigation {
 
     [[nodiscard]] Level &current() { return levels_[depth_ - 1]; }
 
-    bool fires(const Input &input, Direction direction);
-    bool move(const Input &input, Direction direction, int32_t step);
+    bool fires(const Input &input, Direction direction, float seconds);
+    bool move(const Input &input, Direction direction, int32_t step, float seconds);
     void cancelTaps();
     void releaseDirections();
     void refreshPage() const;
     void finishFrame();
-    void handlePage(const Input &input, NavigationEvents &events);
+    void handlePage(const Input &input, NavigationEvents &events, float seconds);
     void activate(const Item &item, NavigationEvents &events);
     void enter(const Page &page);
     bool enterCategory(int32_t row, int32_t direction);
@@ -164,6 +164,8 @@ class Navigation {
     int32_t depth_ = 1;
     Level levels_[mostLevels];
     uint16_t heldFrames_[DirectionCount] = {};
+    uint32_t heldMicros_[DirectionCount] = {};
+    uint32_t nextRepeatMicros_[DirectionCount] = {};
     uint32_t searchButton_ = 0;
     uint32_t wheelButton_ = 0;
     ButtonTap searchTap_;

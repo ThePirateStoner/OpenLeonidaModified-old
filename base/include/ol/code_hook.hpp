@@ -32,12 +32,23 @@ class CodeHook {
         GoOn,
     };
     using Routine = Next(Registers &registers);
+    using PostRoutine = void(uintptr_t firstArg);
 
     /* `code` is what the game has there: whole instructions of at least 5 bytes together, that work at any address and
      * that nothing jumps into. */
     template <size_t size>
     constexpr CodeHook(AddressId place, const uint8_t (&code)[size], Routine *routine)
-        : place_(place), routine_(routine), codeSize_(size) {
+        : place_(place), routine_(routine), postRoutine_(nullptr), codeSize_(size), flags_(0) {
+        static_assert(size >= 5 && size <= sizeof code_, "a hook takes the place of 5 to 16 bytes");
+        for (size_t i = 0; i < size; i++) {
+            code_[i] = code[i];
+        }
+    }
+
+    /* Post-call hook: runs the original function first, then calls `routine(original_rdi)` while preserving `rax`. */
+    template <size_t size>
+    constexpr CodeHook(AddressId place, const uint8_t (&code)[size], PostRoutine *routine)
+        : place_(place), routine_(nullptr), postRoutine_(routine), codeSize_(size), flags_(1) {
         static_assert(size >= 5 && size <= sizeof code_, "a hook takes the place of 5 to 16 bytes");
         for (size_t i = 0; i < size; i++) {
             code_[i] = code[i];
@@ -51,7 +62,9 @@ class CodeHook {
   private:
     AddressId place_;
     Routine *routine_;
+    PostRoutine *postRoutine_;
     uint32_t codeSize_;
+    uint32_t flags_;
     uint8_t code_[16] = {};
 };
 

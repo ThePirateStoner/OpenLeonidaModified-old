@@ -129,27 +129,37 @@ bool applyAll(const Process &process, const std::vector<Patch> &patches) {
 struct CallSite {
     uint64_t address;
     CallCode code;
+    uint64_t target;
+    bool isOriginal;
 
-    [[nodiscard]] Patch patchTo(uint64_t target) const {
+    [[nodiscard]] Patch patchTo(uint64_t next) const {
         return {.name = "frame",
                 .address = address,
                 .before = copyBytes(code),
-                .after = copyBytes(encodeCall(address, target))};
+                .after = copyBytes(encodeCall(address, next))};
     }
 };
 
 std::optional<CallSite> readCall(const Game &game, AddressId place, uint64_t trampolines) {
     const uint64_t address = game.address(place);
+    const uint64_t lockAcquire = game.address(addresses::lockAcquire);
     const auto code = game.process.read<CallCode>(address);
-    if (!code || !isCall(*code, address, game.address(addresses::lockAcquire))) {
-        log("hooks: ", Hex{address}, " is not the expected call");
+    if (!code) {
+        log("hooks: could not read ", Hex{address});
         return std::nullopt;
     }
     if (!isReachable(address, trampolines)) {
         log("hooks: the trampolines at ", Hex{trampolines}, " are too far away");
         return std::nullopt;
     }
-    return CallSite{.address = address, .code = *code};
+    if (isCall(*code, address, lockAcquire)) {
+        return CallSite{.address = address, .code = *code, .target = lockAcquire, .isOriginal = true};
+    }
+    if (const std::optional<uint64_t> target = callTarget(*code, address)) {
+        return CallSite{.address = address, .code = *code, .target = *target, .isOriginal = false};
+    }
+    log("hooks: ", Hex{address}, " is not a call instruction");
+    return std::nullopt;
 }
 
 } // namespace
@@ -158,7 +168,12 @@ bool installHooks(const Game &game, const LoadedCore &core) {
     const uint64_t lockAcquire = game.address(addresses::lockAcquire);
     const std::optional<CallSite> frame = readCall(game, addresses::frameHook, core.trampolines);
     const std::optional<CallSite> secondFrame = readCall(game, addresses::secondFrameHook, core.trampolines);
-    if (!frame || !secondFrame) {
+    const bool useFrame = frame && frame->isOriginal;
+    const bool useSecond = secondFrame && secondFrame->isOriginal;
+    const std::optional<CallSite> chainSite =
+        (!useFrame && !useSecond) ? (frame ? frame : secondFrame) : std::nullopt;
+    if (!useFrame && !useSecond && !chainSite) {
+        log("hooks: neither frame hook site can be used");
         return false;
     }
 
@@ -168,15 +183,29 @@ bool installHooks(const Game &game, const LoadedCore &core) {
     }
 
     TrampolineWriter trampolines(core.trampolines);
-    const uint64_t frameTarget = trampolines.add(frameTrampoline(lockAcquire, core.tick));
-    const std::vector<Patch> patches = {
-        frame->patchTo(frameTarget),
-        secondFrame->patchTo(frameTarget),
-        slots->pad.patchTo(trampolines.add(padTrampoline(slots->pad.routine, core.pad))),
-        slots->render.patchTo(trampolines.add(renderTrampoline(slots->render.routine, core.render))),
-        slots->image.patchTo(trampolines.add(imageTrampoline(slots->image.routine, core.image))),
-        slots->sound.patchTo(trampolines.add(soundTrampoline(slots->sound.routine, core.sound))),
-    };
+    std::vector<Patch> patches;
+    if (useFrame || useSecond) {
+        const uint64_t frameTarget = trampolines.add(frameTrampoline(lockAcquire, core.tick));
+        if (useFrame) {
+            patches.push_back(frame->patchTo(frameTarget));
+        } else {
+            log("hooks: frame hook already in use, leaving it alone and using second frame hook");
+        }
+        if (useSecond) {
+            patches.push_back(secondFrame->patchTo(frameTarget));
+        } else if (useFrame) {
+            log("hooks: second frame hook already in use, leaving it alone and using frame hook");
+        }
+    } else {
+        log("hooks: both frame hooks already in use, chaining ", Hex{chainSite->address}, " -> ",
+            Hex{chainSite->target});
+        const uint64_t frameTarget = trampolines.add(frameTrampoline(chainSite->target, core.tick));
+        patches.push_back(chainSite->patchTo(frameTarget));
+    }
+    patches.push_back(slots->pad.patchTo(trampolines.add(padTrampoline(slots->pad.routine, core.pad))));
+    patches.push_back(slots->render.patchTo(trampolines.add(renderTrampoline(slots->render.routine, core.render))));
+    patches.push_back(slots->image.patchTo(trampolines.add(imageTrampoline(slots->image.routine, core.image))));
+    patches.push_back(slots->sound.patchTo(trampolines.add(soundTrampoline(slots->sound.routine, core.sound))));
     if (!trampolines.write(game.process)) {
         log("hooks: could not write the trampolines");
         return false;

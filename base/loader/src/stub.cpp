@@ -43,6 +43,11 @@ class CodeWriter {
         return {.end = code_.size()};
     }
 
+    Jump jumpIfZero() {
+        bytes({0x74, 0x00});
+        return {.end = code_.size()};
+    }
+
     Jump jumpIfNegative() {
         bytes({0x78, 0x00});
         return {.end = code_.size()};
@@ -86,6 +91,8 @@ MachineCode padTrampoline(uint64_t previous, uint64_t corePad) {
     code.bytes({0x41, 0x89, 0xc5}); /* mov r13d, eax (the result) */
     code.bytes({0x85, 0xc0});       /* test eax, eax */
     const CodeWriter::Jump failed = code.jumpIfNotZero();
+    code.bytes({0x80, 0x7b, 0x4c, 0x00}); /* cmp byte [rbx+0x4c], 0 (connected?) */
+    const CodeWriter::Jump disconnected = code.jumpIfZero();
 
     code.bytes({0x8b, 0x3b});                   /* mov edi, [rbx] (the buttons) */
     code.bytes({0x0f, 0xb6, 0x73, 0x04});       /* movzx esi, byte [rbx+4] (the sticks) */
@@ -104,6 +111,7 @@ MachineCode padTrampoline(uint64_t previous, uint64_t corePad) {
     code.bytes({0x66, 0x89, 0x43, 0x06}); /* mov [rbx+6], ax (the right stick) */
 
     code.land(failed);
+    code.land(disconnected);
     code.bytes({0x44, 0x89, 0xe8}); /* mov eax, r13d */
     code.bytes({0x41, 0x5d});       /* pop r13 */
     code.bytes({0x41, 0x5c});       /* pop r12 */
@@ -206,6 +214,25 @@ MachineCode codeTrampoline(uint64_t routine, std::span<const uint8_t> replaced, 
     restoreRegisters(code);
     code.bytes(replaced);
     code.with64({0xff, 0x25, 0x00, 0x00, 0x00, 0x00}, next); /* jmp to the address that follows */
+    return code.take();
+}
+
+MachineCode postCodeTrampoline(uint64_t routine, std::span<const uint8_t> replaced, uint64_t next) {
+    CodeWriter code;
+    code.bytes({0x53});                   /* push rbx (aligns rsp to 0 mod 16) */
+    code.bytes({0x48, 0x89, 0xfb});       /* mov rbx, rdi (original arg0) */
+    code.bytes({0xe8, 0x1b, 0x00, 0x00, 0x00}); /* call origStub (36 - 9 = 27 bytes ahead) */
+    code.bytes({0x50});                   /* push rax (preserve return value) */
+    code.bytes({0x48, 0x83, 0xec, 0x08}); /* sub rsp, 8 (align rsp to 0 mod 16) */
+    code.bytes({0x48, 0x89, 0xdf});       /* mov rdi, rbx */
+    code.call(routine);
+    code.bytes({0x48, 0x83, 0xc4, 0x08}); /* add rsp, 8 */
+    code.bytes({0x58});                   /* pop rax */
+    code.bytes({0x5b});                   /* pop rbx */
+    code.bytes({0xc3});                   /* ret */
+    /* origStub at byte 36: relocated prologue + jmp back to place + replaced.size(). */
+    code.bytes(replaced);
+    code.with64({0xff, 0x25, 0x00, 0x00, 0x00, 0x00}, next);
     return code.take();
 }
 

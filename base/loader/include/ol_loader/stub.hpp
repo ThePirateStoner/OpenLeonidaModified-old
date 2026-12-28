@@ -23,6 +23,9 @@ MachineCode soundTrampoline(uint64_t previous, uint64_t coreSound);
  * the function of the game returns instead. */
 MachineCode codeTrampoline(uint64_t routine, std::span<const uint8_t> replaced, uint64_t next);
 
+/* Calls the original function first, then calls `routine(original_rdi)` while preserving `rax` (uint8_t return). */
+MachineCode postCodeTrampoline(uint64_t routine, std::span<const uint8_t> replaced, uint64_t next);
+
 /* Short enough for a register, as the game's code cannot be read, not even for a text in it. */
 struct SharedMemoryName {
     char text[sizeof(uint64_t)];

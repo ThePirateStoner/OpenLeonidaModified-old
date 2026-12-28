@@ -93,6 +93,21 @@
       "uid": "0x3cdc5451252f7504",
       "address": "0x6edc8c0"
     },
+    "alarms_clear": {
+      "uid": "0xd546f23b2b85e973",
+      "address": "0x6e79290",
+      "note": "forgets what scares people now, such as shots"
+    },
+    "alarms_off": {
+      "uid": "0xb1b1b1967b66b052",
+      "address": "0x6e7b200",
+      "note": "for one frame: nothing new scares people"
+    },
+    "anger_off": {
+      "uid": "0xac6dfa7d490b7dae",
+      "address": "0x6e7a540",
+      "note": "for one frame: nobody gets annoyed with the player"
+    },
     "camera_aim": {
       "uid": "0x19a22eb794602c16",
       "address": "0x6e3ead0",
